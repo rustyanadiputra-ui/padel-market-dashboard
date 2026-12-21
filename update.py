@@ -77,14 +77,14 @@ def avg_k(vals):
 # ---------- AYO ----------
 
 def ayo_one(vid, date):
-    for k in range(4):
+    for k in range(3):
         try:
             time.sleep(THROTTLE)
-            j = getj(f"https://ayo.co.id/venues-ajax/op-times-and-fields?venue_id={vid}&date={date}", H_AYO)
+            j = getj(f"https://ayo.co.id/venues-ajax/op-times-and-fields?venue_id={vid}&date={date}", H_AYO, timeout=12)
             F = [f for f in (j.get("fields") or []) if f.get("sport_id") == 12]
             S = [s for f in F for s in (f.get("slots") or []) if s.get("price", 0) < 3_000_000]
-            if not S and k < 3:
-                time.sleep(1.2 + k); continue
+            if not S and k == 0:
+                time.sleep(0.8); continue
             hr = lambda s: int(str(s["start_time"])[:2])
             booked = [s for s in S if not s["is_available"]]
             prime = [s for s in S if 17 <= hr(s) <= 21]
@@ -100,7 +100,7 @@ def ayo_one(vid, date):
                 "is_open": 1 if op.get("is_open") else 0,
             }
         except Exception:
-            time.sleep(1.5 + k)
+            time.sleep(0.6 * (k + 1))
     return None  # gagal
 
 def scrape_ayo(date, master):
@@ -110,10 +110,11 @@ def scrape_ayo(date, master):
         for vid, res in zip(ids, ex.map(lambda v: ayo_one(v, date), ids)):
             out[vid] = res
     fail = [v for v, r in out.items() if r is None]
-    # ulang yang gagal sekali lagi, pelan
-    for v in fail:
-        time.sleep(0.5)
-        out[v] = ayo_one(v, date)
+    # ulang yang gagal — paralel, sekali saja
+    if fail and len(fail) < len(ids) * 0.5:   # kalau >50% gagal, kemungkinan diblok: jangan buang waktu
+        with cf.ThreadPoolExecutor(WORKERS) as ex:
+            for vid, res in zip(fail, ex.map(lambda v: ayo_one(v, date), fail)):
+                out[vid] = res
     rows = []
     for vid, r in out.items():
         if not r:
@@ -165,11 +166,11 @@ def cs_grid(mitra, date):
     for k in range(3):
         try:
             time.sleep(THROTTLE)
-            g = getj(f"https://courtside.id/api/booking/grid?mitra_id={mitra}&date={date}", H_CS)
+            g = getj(f"https://courtside.id/api/booking/grid?mitra_id={mitra}&date={date}", H_CS, timeout=15)
             courts = g.get("courts") or []
             slots = [s for c in courts for s in (c.get("slots") or []) if not s.get("disabled")]
-            if not slots and k < 2:
-                time.sleep(1.0 + k); continue
+            if not slots and k == 0:
+                time.sleep(0.7); continue
             hr = lambda s: int(str(s["time"]).split(".")[0].split(":")[0])
             booked = [s for s in slots if not s.get("available")]
             prime = [s for s in slots if 17 <= hr(s) <= 21]
@@ -182,7 +183,7 @@ def cs_grid(mitra, date):
                 "closed": 1 if g.get("closed") else 0,
             }
         except Exception:
-            time.sleep(1.2 + k)
+            time.sleep(0.5 * (k + 1))
     return None
 
 def scrape_cs(date):

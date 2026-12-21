@@ -136,11 +136,16 @@ def scrape_ayo(date, master):
 
 # ---------- Courtside ----------
 
-INSCOPE_CS = {
-    "south jakarta": "Jakarta", "central jakarta": "Jakarta", "west jakarta": "Jakarta",
-    "east jakarta": "Jakarta", "north jakarta": "Jakarta", "jakarta": "Jakarta",
-    "south tangerang": "Tangsel", "tangerang": "Tangsel", "bandung": "Bandung",
-}
+def cs_region(city):
+    """Courtside kini mencakup seluruh Indonesia; di luar 3 wilayah -> 'Lainnya'."""
+    c = (city or "").lower()
+    if "bandung" in c or "cimahi" in c:
+        return "Bandung"
+    if "tangerang" in c:            # South Tangerang / Tangerang -> Tangsel
+        return "Tangsel"
+    if "jakarta" in c:
+        return "Jakarta"
+    return "Lainnya"
 
 def cs_list():
     out, page = [], 1
@@ -148,9 +153,7 @@ def cs_list():
         j = getj(f"https://api.courtside.id/api/landing/clubs?per_page=100&page={page}", H_CS)
         for v in j.get("data", []):
             city = (v.get("city") or "").lower()
-            bk = INSCOPE_CS.get(city)
-            if not bk:
-                continue
+            bk = cs_region(city)
             m = re.search(r"mitra/([0-9a-f-]{36})", (v.get("thumbnail") or "") + (v.get("icon") or ""))
             if not m:
                 continue
@@ -332,7 +335,7 @@ def build_data(date):
     for r in all_rows:
         r["harga_prime"] = r["price_prime"]
 
-    regions = ["Jakarta", "Tangsel", "Bandung"]
+    regions = ["Jakarta", "Tangsel", "Bandung", "Lainnya"]
     sources = {"semua": all_rows,
                "ayo": [r for r in all_rows if r["source"] in ("ayo", "both")],
                "courtside": [r for r in all_rows if r["source"] in ("courtside", "both")]}

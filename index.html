@@ -197,7 +197,10 @@ function renderGOAT(){
 function renderPerubahan(){
   const p=D.perubahan;
   if(!p||!p.ada){$("#perubahan").innerHTML=`<div class="note">Belum ada pembanding minggu lalu (hari yang sama). Bagian ini terisi setelah data berjalan ±1 minggu.</div>`;return;}
-  const row=(lbl,now,prev)=>{const d=now-prev,s=d>=0?"+":"";return `<div class="grow"><span>${lbl}</span><b>${pct(now)} <span class="chg ${d>=0?'up':'down'}">${s}${d}</span> <span style="color:var(--muted);font-weight:400">(${pct(prev)} ${p.tanggal})</span></b></div>`;};
+  const row=(lbl,now,prev)=>{
+    if(now==null){return `<div class="grow"><span>${lbl}</span><b style="color:var(--muted);font-weight:400">belum ada data</b></div>`;}
+    if(prev==null){return `<div class="grow"><span>${lbl}</span><b>${pct(now)} <span style="color:var(--muted);font-weight:400">(belum ada pembanding ${p.tanggal})</span></b></div>`;}
+    const d=now-prev,s=d>=0?"+":"";return `<div class="grow"><span>${lbl}</span><b>${pct(now)} <span class="chg ${d>=0?'up':'down'}">${s}${d}</span> <span style="color:var(--muted);font-weight:400">(${pct(prev)} ${p.tanggal})</span></b></div>`;};
   $("#perubahan").innerHTML=`<div class="card" style="padding:14px 16px">
     ${row("Okupansi semua",p.occ_now,p.occ_prev)}${row("AYO",p.ayo_now,p.ayo_prev)}${row("Courtside",p.cs_now,p.cs_prev)}</div>`;
 }

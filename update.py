@@ -74,6 +74,21 @@ def norm(s):
 def avg_k(vals):
     return round(sum(vals) / len(vals) / 1000) if vals else 0
 
+def byhour(slots, hrfn, bookedfn):
+    """{jam: [total_slot, terisi]} untuk jam 6..23."""
+    d = {}
+    for s in slots:
+        try:
+            h = hrfn(s)
+        except Exception:
+            continue
+        if h < 6 or h > 23:
+            continue
+        e = d.setdefault(h, [0, 0]); e[0] += 1
+        if bookedfn(s):
+            e[1] += 1
+    return d
+
 # ---------- AYO ----------
 
 def ayo_one(vid, date):
@@ -98,6 +113,7 @@ def ayo_one(vid, date):
                 "price_siang": avg_k([s["price"] for s in siang]),
                 "price_all": avg_k([s["price"] for s in S]),
                 "is_open": 1 if op.get("is_open") else 0,
+                "byhour": byhour(S, hr, lambda s: not s["is_available"]),
             }
         except Exception:
             time.sleep(0.6 * (k + 1))
@@ -184,6 +200,7 @@ def cs_grid(mitra, date):
                 "price_prime": avg_k([s["price"] for s in prime]),
                 "price_siang": avg_k([s["price"] for s in siang]),
                 "closed": 1 if g.get("closed") else 0,
+                "byhour": byhour(slots, hr, lambda s: not s.get("available")),
             }
         except Exception:
             time.sleep(0.5 * (k + 1))
@@ -197,12 +214,15 @@ def scrape_cs(date):
             res[v["mitra"]] = (v, r)
     rows = []
     ok = 0
+    cs_hours = {}
     for mitra, (v, r) in res.items():
         if r is None:
             continue
         ok += 1
         if r["slots"] == 0:
             continue
+        for h, (t, b) in (r.get("byhour") or {}).items():
+            e = cs_hours.setdefault(h, [0, 0]); e[0] += t; e[1] += b
         rows.append({
             "name": v["name"], "region": v["region"], "source": "courtside",
             "courts": r["courts"], "slots": r["slots"], "booked": r["booked"],
@@ -211,7 +231,7 @@ def scrape_cs(date):
             "price_prime": r["price_prime"], "price_siang": r["price_siang"],
             "is_goat": 0,
         })
-    return rows, ok, len(venues)
+    return rows, ok, len(venues), cs_hours
 
 # ---------- gabung + dedup ----------
 
@@ -364,13 +384,14 @@ def build_data(date):
         src_status["ayo"] = f"GAGAL, pakai data lama ({e})"
 
     try:
-        cs_rows, cs_ok, cs_tot = scrape_cs(date)
+        cs_rows, cs_ok, cs_tot, cs_hours = scrape_cs(date)
         if len(cs_rows) < 20:
             raise RuntimeError("Courtside rows terlalu sedikit")
         src_status["courtside"] = f"ok ({len(cs_rows)} venue)"
         (DATA / "last_cs.json").write_text(json.dumps(cs_rows, ensure_ascii=False), encoding="utf-8")
     except Exception as e:
         cs_rows = load_json(DATA / "last_cs.json", [])
+        cs_hours = {}
         src_status["courtside"] = f"GAGAL, pakai data lama ({e})"
 
     overlap = dedup(ayo_rows, cs_rows)
@@ -479,6 +500,72 @@ def build_data(date):
             for v in goat_trend["venues"].values():
                 v["g"] = v["g"][-120:]; v["m"] = v["m"][-120:]
 
+    # --- okupansi per jam (hari ini, AYO + Courtside) ---
+    jam_tot = {}
+    if ayo_raw:
+        for r in ayo_raw.values():
+            if r and r.get("byhour"):
+                for h, (t, b) in r["byhour"].items():
+                    e = jam_tot.setdefault(int(h), [0, 0]); e[0] += t; e[1] += b
+    for h, (t, b) in (cs_hours or {}).items():
+        e = jam_tot.setdefault(int(h), [0, 0]); e[0] += t; e[1] += b
+    jam = [{"jam": h, "occ": round(jam_tot[h][1] / jam_tot[h][0] * 100) if jam_tot[h][0] else 0,
+            "slot": jam_tot[h][0]} for h in sorted(jam_tot)]
+
+    # --- okupansi prime per ukuran venue (jumlah lapangan) ---
+    def uk_bucket(c):
+        if c <= 1: return ("1", 1)
+        if c <= 4: return (str(c), c)
+        if c <= 6: return ("5–6", 5)
+        return ("7+", 7)
+    uk = {}
+    for r in all_rows:
+        lbl_u, order = uk_bucket(r["courts"])
+        e = uk.setdefault(lbl_u, {"urut": order, "n": 0, "sum": 0})
+        e["n"] += 1; e["sum"] += r["occ_prime"]
+    ukuran = [{"ukuran": k, "venue": v["n"], "occ_prime": round(v["sum"] / v["n"]) if v["n"] else 0}
+              for k, v in sorted(uk.items(), key=lambda kv: kv[1]["urut"])]
+
+    # --- okupansi rata-rata per hari (Senin..Minggu), dari histori ---
+    wk = {}
+    for h in hist:
+        d = wk.setdefault(h["hari"], {"occ": 0, "ayo": 0, "cs": 0, "ncs": 0, "n": 0})
+        d["occ"] += h["occ"]["semua"]; d["ayo"] += h["occ"]["ayo"]; d["n"] += 1
+        c = h["occ"].get("courtside")
+        if c is not None:
+            d["cs"] += c; d["ncs"] += 1
+    weekday = [{"hari": hn, "occ": round(wk[hn]["occ"] / wk[hn]["n"]), "ayo": round(wk[hn]["ayo"] / wk[hn]["n"]),
+                "courtside": (round(wk[hn]["cs"] / wk[hn]["ncs"]) if wk[hn]["ncs"] else None), "n": wk[hn]["n"]}
+               for hn in HARI_ID if hn in wk]
+
+    # --- GOAT vs pasar: pakai RATA-RATA prime 14 hari (bukan 1 snapshot) biar stabil ---
+    GT_BY_REGION = {"Jakarta": "Cibis", "Tangsel": "Bintaro", "Bandung": "Bandung"}
+    for gc in goat:
+        v = goat_trend["venues"].get(GT_BY_REGION.get(gc["region"], ""))
+        if v:
+            gv = [x for x in v["g"][-14:] if x is not None]
+            mv = [x for x in v["m"][-14:] if x is not None]
+            gc["prime_avg"] = round(sum(gv) / len(gv)) if gv else None
+            gc["pasar_prime_avg"] = round(sum(mv) / len(mv)) if mv else None
+            gc["avg_n"] = len(gv)
+
+    # --- histori ringkas utk filter periode di dashboard ---
+    hist_out = [{"date": h["date"], "hari": h["hari"], "occ": h["occ"],
+                 "occ_region": h.get("occ_region", {}), "goat": h.get("goat", {})} for h in hist]
+
+    # --- meta: mulai riset + hari yang hilang ---
+    dts = sorted(h["date"] for h in hist)
+    cs_start = next((h["date"] for h in sorted(hist, key=lambda x: x["date"])
+                     if h["occ"].get("courtside") is not None), None)
+    d0 = datetime.date.fromisoformat(dts[0]); d1 = datetime.date.fromisoformat(dts[-1])
+    have = set(dts); miss = []; cur = d0
+    while cur <= d1:
+        if cur.isoformat() not in have:
+            miss.append(cur.isoformat())
+        cur += datetime.timedelta(days=1)
+    meta = {"ayo_start": dts[0], "cs_start": cs_start, "hari_data": len(dts),
+            "rentang_hari": (d1 - d0).days + 1, "hari_hilang": len(miss), "tgl_hilang": miss}
+
     # --- status venue AYO: coming soon / indikasi tutup / pantau ---
     vhist = update_venue_hist(ayo_raw, master, date)
     status = compute_status(vhist)
@@ -492,7 +579,8 @@ def build_data(date):
         "src_status": src_status,
         "kpi": kpi, "per_region": per_region, "rank": rank, "tiers": tiers,
         "goat": goat, "trend": trend, "perubahan": perubahan, "goat_trend": goat_trend,
-        "status": status,
+        "status": status, "jam": jam, "ukuran": ukuran, "weekday": weekday,
+        "hist": hist_out, "meta": meta,
         "overlap": overlap, "venues": venue_table,
         "counts": {"ayo": sum(1 for r in all_rows if r["source"] in ("ayo", "both")),
                    "courtside": sum(1 for r in all_rows if r["source"] in ("courtside", "both")),

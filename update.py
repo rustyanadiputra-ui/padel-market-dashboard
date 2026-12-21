@@ -287,6 +287,18 @@ def load_json(p, default):
     except Exception:
         return default
 
+def load_goat_trend():
+    """Ambil goat_trend yang sudah tertanam di index.html supaya histori Okt–Des tidak hilang."""
+    try:
+        html = (BASE / "index.html").read_text(encoding="utf-8")
+        m = re.search(r"const D=(\{.*?\});", html, re.S)
+        gt = json.loads(m.group(1)).get("goat_trend")
+        if gt and "labels" in gt and "venues" in gt:
+            return gt
+    except Exception:
+        pass
+    return {"labels": [], "venues": {}}
+
 def build_data(date):
     master = load_json(BASE / "ayo_venues.json", {})
     now = datetime.datetime.now(WIB)
@@ -400,6 +412,25 @@ def build_data(date):
                            "goat": r["is_goat"]} for r in all_rows],
                          key=lambda r: (r["region"], -r["occ"]))
 
+    # --- goat_trend: histori prime GOAT vs pasar (pertahankan dari index.html + tambah hari ini) ---
+    GT_MAP = {3255: ("Cibis", "Jakarta"), 859: ("Bintaro", "Tangsel"), 2513: ("Bandung", "Bandung")}
+    goat_trend = load_goat_trend()
+    lbl = date[5:]
+    if lbl not in goat_trend["labels"]:
+        goat_trend["labels"].append(lbl)
+        n = len(goat_trend["labels"])
+        for aid, (nm, rg) in GT_MAP.items():
+            v = goat_trend["venues"].setdefault(nm, {"region": rg, "g": [], "m": []})
+            while len(v["g"]) < n - 1: v["g"].append(None)
+            while len(v["m"]) < n - 1: v["m"].append(None)
+            ge = next((x for x in goat if x.get("ada") and x["name"] == GOAT_AYO[aid]), None)
+            v["g"].append(ge["occ_prime"] if ge else None)
+            v["m"].append(per_region[rg]["occ_prime"] if per_region.get(rg) else None)
+        if n > 120:
+            goat_trend["labels"] = goat_trend["labels"][-120:]
+            for v in goat_trend["venues"].values():
+                v["g"] = v["g"][-120:]; v["m"] = v["m"][-120:]
+
     BULAN = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
              "Agustus", "September", "Oktober", "November", "Desember"]
     return {
@@ -408,7 +439,7 @@ def build_data(date):
         "cron_wib": "06.45",
         "src_status": src_status,
         "kpi": kpi, "per_region": per_region, "rank": rank, "tiers": tiers,
-        "goat": goat, "trend": trend, "perubahan": perubahan,
+        "goat": goat, "trend": trend, "perubahan": perubahan, "goat_trend": goat_trend,
         "overlap": overlap, "venues": venue_table,
         "counts": {"ayo": sum(1 for r in all_rows if r["source"] in ("ayo", "both")),
                    "courtside": sum(1 for r in all_rows if r["source"] in ("courtside", "both")),

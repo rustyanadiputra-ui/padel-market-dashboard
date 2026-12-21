@@ -378,11 +378,11 @@ def build_data(date):
                           for aid, nm in GOAT_AYO.items()},
                  "venue": {"semua": kpi["semua"]["venue"], "ayo": kpi["ayo"]["venue"], "courtside": kpi["courtside"]["venue"]}}
     hist = [h for h in hist if h["date"] != date] + [today_rec]
-    hist = sorted(hist, key=lambda h: h["date"])[-60:]
+    hist = sorted(hist, key=lambda h: h["date"])[-120:]
     (DATA / "history.json").write_text(json.dumps(hist, ensure_ascii=False), encoding="utf-8")
 
     trend = [{"date": h["date"][5:], "occ": h["occ"]["semua"],
-              "ayo": h["occ"]["ayo"], "courtside": h["occ"]["courtside"]} for h in hist[-14:]]
+              "ayo": h["occ"]["ayo"], "courtside": h["occ"].get("courtside")} for h in hist[-90:]]
 
     # perubahan terbaru: vs minggu lalu (hari sama, -7)
     prev = next((h for h in hist if h["date"] == (datetime.date.fromisoformat(date) - datetime.timedelta(days=7)).isoformat()), None)

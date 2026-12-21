@@ -1,0 +1,1 @@
+# Dashboard ini cuma pakai Python standar (urllib, json) — tidak ada dependensi pip.

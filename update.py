@@ -132,7 +132,7 @@ def scrape_ayo(date, master):
             "is_goat": 1 if vid in GOAT_AYO else 0, "aid": vid,
         })
     ok = sum(1 for r in out.values() if r is not None)
-    return rows, ok, len(ids)
+    return rows, ok, len(ids), out
 
 # ---------- Courtside ----------
 
@@ -302,6 +302,50 @@ def load_goat_trend():
         pass
     return {"labels": [], "venues": {}}
 
+def update_venue_hist(ayo_raw, master, date):
+    """Simpan kehadiran slot harian per venue AYO (termasuk yang 0 slot)."""
+    hist = load_json(DATA / "venue_hist.json", {"dates": [], "venues": {}})
+    if ayo_raw is None:            # scrape gagal: pakai histori apa adanya
+        return hist
+    if date not in hist["dates"]:
+        hist["dates"].append(date)
+    for vid, r in ayo_raw.items():
+        if not r:                 # gagal ambil venue ini
+            continue
+        key = str(vid)
+        if key not in master:
+            continue
+        nm, rg = master[key]; bk = bucket(rg)
+        if not bk:
+            continue
+        v = hist["venues"].setdefault(key, {"name": nm, "region": bk, "first": date, "last_active": None})
+        v["name"] = nm; v["region"] = bk
+        if r["slots"] > 0:
+            v["last_active"] = date
+    hist["dates"] = sorted(set(hist["dates"]))[-400:]
+    (DATA / "venue_hist.json").write_text(json.dumps(hist, ensure_ascii=False), encoding="utf-8")
+    return hist
+
+def compute_status(hist):
+    """belum buka = tak pernah aktif; tutup = 0 slot >=5 hari beruntun; pantau = 1-4 hari."""
+    dates = sorted(set(hist["dates"]))
+    out = {"belum_buka": [], "tutup": [], "pantau": []}
+    for v in hist["venues"].values():
+        first = v["first"]; la = v.get("last_active")
+        if not la:
+            hn = sum(1 for d in dates if d >= first)
+            out["belum_buka"].append({"venue": v["name"], "wilayah": v["region"],
+                                      "hari_nol": hn, "terakhir": "sebelum " + first})
+        else:
+            hn = sum(1 for d in dates if d > la)
+            if hn == 0:
+                continue
+            rec = {"venue": v["name"], "wilayah": v["region"], "hari_nol": hn, "terakhir": la}
+            (out["tutup"] if hn >= 5 else out["pantau"]).append(rec)
+    for k in out:
+        out[k].sort(key=lambda r: -r["hari_nol"])
+    return out
+
 def build_data(date):
     master = load_json(BASE / "ayo_venues.json", {})
     now = datetime.datetime.now(WIB)
@@ -309,13 +353,14 @@ def build_data(date):
     # --- scrape dua sumber dengan pengaman per-sumber ---
     src_status = {}
     try:
-        ayo_rows, ayo_ok, ayo_tot = scrape_ayo(date, master)
+        ayo_rows, ayo_ok, ayo_tot, ayo_raw = scrape_ayo(date, master)
         if len(ayo_rows) < 30:
             raise RuntimeError("AYO rows terlalu sedikit")
         src_status["ayo"] = f"ok ({len(ayo_rows)} venue)"
         (DATA / "last_ayo.json").write_text(json.dumps(ayo_rows, ensure_ascii=False), encoding="utf-8")
     except Exception as e:
         ayo_rows = load_json(DATA / "last_ayo.json", [])
+        ayo_raw = None
         src_status["ayo"] = f"GAGAL, pakai data lama ({e})"
 
     try:
@@ -434,6 +479,10 @@ def build_data(date):
             for v in goat_trend["venues"].values():
                 v["g"] = v["g"][-120:]; v["m"] = v["m"][-120:]
 
+    # --- status venue AYO: coming soon / indikasi tutup / pantau ---
+    vhist = update_venue_hist(ayo_raw, master, date)
+    status = compute_status(vhist)
+
     BULAN = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
              "Agustus", "September", "Oktober", "November", "Desember"]
     return {
@@ -443,6 +492,7 @@ def build_data(date):
         "src_status": src_status,
         "kpi": kpi, "per_region": per_region, "rank": rank, "tiers": tiers,
         "goat": goat, "trend": trend, "perubahan": perubahan, "goat_trend": goat_trend,
+        "status": status,
         "overlap": overlap, "venues": venue_table,
         "counts": {"ayo": sum(1 for r in all_rows if r["source"] in ("ayo", "both")),
                    "courtside": sum(1 for r in all_rows if r["source"] in ("courtside", "both")),

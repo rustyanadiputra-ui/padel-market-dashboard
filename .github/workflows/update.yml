@@ -3,7 +3,7 @@ on:
   schedule:
     # Jadwal GitHub sifatnya "usahakan" (bisa telat/dibuang saat server padat), jadi tiap jadwal punya cadangan.
     # Cron pakai UTC: WIB = UTC+7. Run cadangan aman: update.py yang ngatur boleh/tidaknya menimpa data.
-    - cron: "0 22 * * *"    # 05.00 WIB  pagi (utama)
+    - cron: "3 22 * * *"    # 05.03 WIB  pagi (utama; menit :00 paling padat di GitHub)
     - cron: "17 23 * * *"   # 06.17 WIB  pagi (cadangan)
     - cron: "30 8 * * *"    # 15.30 WIB  sore: cek ulang slot prime 17-21 hari ini
     - cron: "11 9 * * *"    # 16.11 WIB  sore (cadangan)

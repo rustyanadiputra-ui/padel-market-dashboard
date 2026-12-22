@@ -2,6 +2,7 @@ name: Update dashboard padel
 on:
   schedule:
     - cron: "45 23 * * *"   # 06.45 WIB tiap hari (cron pakai UTC = 23.45 hari sebelumnya)
+    - cron: "30 8 * * *"    # 15.30 WIB: update sore (cek ulang slot prime 17-21 hari ini)
   workflow_dispatch:
 permissions:
   contents: write
@@ -23,4 +24,4 @@ jobs:
           git config user.name "padel-bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || (git commit -m "Update data $(TZ=Asia/Jakarta date +%F)" && git push)
+          git diff --cached --quiet || (git commit -m "Update data $(TZ=Asia/Jakarta date '+%F %H.%M')" && git push)

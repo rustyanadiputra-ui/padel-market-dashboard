@@ -7,7 +7,7 @@
 <style>
 :root{
   --bg:#141019; --bg2:#1c1626; --card:#241b30; --card2:#2d2240;
-  --line:#3a2f4a; --violet:#825D87; --grape:#6E4C78; --lilac:#C8A2C8;
+  --line:#3a2f4a; --gold:#F0C65A; --violet:#825D87; --grape:#6E4C78; --lilac:#C8A2C8;
   --text:#ECE6F0; --muted:#9d92a8; --goat:#F0C65A; --ok:#7DD88B; --bad:#E8857A;
 }
 *{box-sizing:border-box}
@@ -145,9 +145,14 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--lilac);font-size:13px
     <button data-p="week">7 hari terakhir</button>
     <button data-p="month">Bulan ini</button>
     <button data-p="lastmonth">Bulan lalu</button>
+    <button data-p="all">Sejak mulai riset</button>
     <button data-p="date">Tanggal…</button>
+    <button data-p="range">Rentang…</button>
   </div>
   <input type="date" id="p-date" style="display:none;margin:8px 0 0;background:#1c1c1e;color:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px">
+  <div id="p-range" style="display:none;margin:8px 0 0;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)">
+    dari <input type="date" id="p-from" style="background:#1c1c1e;color:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px"> sampai <input type="date" id="p-to" style="background:#1c1c1e;color:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px">
+  </div>
   <div id="periode"></div>
 
   <h2>Tren okupansi harian <span class="pill">semua jam</span></h2>
@@ -193,14 +198,14 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--lilac);font-size:13px
   <div id="overlap"></div>
 
   <h2>Semua venue <span class="pill" id="vcount"></span></h2>
-  <div class="note" style="margin:-2px 0 8px">Kolom <b>Prime</b> = jam 17–21, <b>Semua jam</b> = seharian. Dua kolom pertama = <b>rata-rata hari kerja</b> sejak mulai riset; <b>Prime hari ini</b> = snapshot pagi hari ini.</div>
+  <div class="note" style="margin:-2px 0 8px" id="vnote">Kolom <b>Prime</b> = jam 17–21, <b>Semua jam</b> = seharian.</div>
   <input type="search" id="vsearch" placeholder="🔍 Cari nama venue…" style="width:100%;max-width:340px;margin:0 0 10px;background:#1c1c1e;color:#fff;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13.5px;box-sizing:border-box">
   <div class="scroll">
     <table id="vtable">
       <thead><tr>
         <th>Venue</th><th class="hide-m">Wilayah</th><th class="hide-m">Sumber</th>
-        <th class="num">Lap</th><th class="num">Prime<br>(rata²)</th><th class="num">Semua jam<br>(rata²)</th>
-        <th class="num hide-m">Prime<br>hari ini</th><th class="num">Harga prime</th><th class="num hide-m">Harga siang</th>
+        <th class="num">Lap</th><th class="num">Prime</th><th class="num">Semua jam</th>
+        <th class="num hide-m" id="vth-x">Hari data</th><th class="num">Harga prime</th>
       </tr></thead>
       <tbody></tbody>
     </table>
@@ -223,6 +228,31 @@ const GMAP={semua:"Semua wilayah",Jakarta:"Jakarta",Tangsel:"Tangsel",Bandung:"B
 const SRC_LBL={semua:"Semua platform",ayo:"AYO",courtside:"Courtside"};
 function RK(src,reg){const R=(D.rekap||{})[src]||{};return R[GMAP[reg]]||null;}
 let fSrc="semua", fReg="semua", pSel="today", vQuery="";
+// data harian per venue (data/venue_days.json) — dimuat sekali, dipakai ringkasan periode & tabel venue
+let VD=null, vdTry=false;
+function loadVD(){
+  if(VD||vdTry)return; vdTry=true;
+  fetch("data/venue_days.json?d="+encodeURIComponent(D.updated||"")).then(r=>r.json()).then(j=>{VD=j;renderPeriode();renderTable();}).catch(()=>{});
+}
+function curRange(){
+  if(pSel==="date"){const dv=$("#p-date").value;return dv?[dv,dv,"Tanggal "+dv.slice(8,10)+"/"+dv.slice(5,7)]:null;}
+  if(pSel==="range"){let a=$("#p-from").value,b=$("#p-to").value;if(!a||!b)return null;if(a>b)[a,b]=[b,a];return [a,b,"Rentang"];}
+  if(pSel==="all")return [(D.meta||{}).ayo_start||"2000-01-01",D.date,"Sejak mulai riset"];
+  const r=periodRange(pSel,D.date);return r?[r[0],r[1],PLBL[pSel]]:null;
+}
+const fd=d=>d.slice(8,10)+"/"+d.slice(5,7);
+function rangeTxt(a,b){return a===b?fd(a):fd(a)+" – "+fd(b)+(a.slice(0,4)!==b.slice(0,4)?" "+b.slice(0,4):"");}
+function srcOK(k,src){const m=VD.v[k];if(!m)return false;return src==="ayo"?m.s==="ayo":src==="courtside"?m.s==="cs":(m.s==="ayo"||!m.dup);}
+// total per venue di rentang [a,b]
+function accVD(a,b){
+  const acc={},dates=Object.keys(VD.d).filter(d=>d>=a&&d<=b).sort();
+  dates.forEach(d=>{const day=VD.d[d];for(const k in day){const x=day[k];const e=acc[k]||(acc[k]={s:0,b:0,ps:0,pb:0,n:0,hp:[],lap:{},ss:0,sb:0,qs:0,qb:0,sn:0});
+    e.s+=x[0];e.b+=x[1];e.ps+=x[2];e.pb+=x[3];e.n++;if(x[4])e.hp.push(x[4]);e.lap[x[5]]=(e.lap[x[5]]||0)+1;
+    if(x.length>=8&&x[6]){e.ss+=x[6];e.sb+=x[7];e.qs+=x[2];e.qb+=x[3];e.sn++;}}});
+  return {acc,dates};
+}
+const med=a=>{a=a.slice().sort((x,y)=>x-y);const n=a.length;return n?(n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2):null;};
+const rp=(b,s)=>s?Math.round(b/s*100):null;
 const _pad=n=>(n<10?"0":"")+n;
 const _iso=d=>d.getFullYear()+"-"+_pad(d.getMonth()+1)+"-"+_pad(d.getDate());
 function periodRange(p,ds){
@@ -248,26 +278,35 @@ function renderMeta(){
   }
 }
 function renderPeriode(){
-  const H=D.hist||[]; const box=$("#periode"); if(!box)return;
-  let range,lbl;
-  if(pSel==="date"){const dv=$("#p-date").value; range=dv?[dv,dv]:null; lbl=dv?("Tanggal "+dv.slice(8,10)+"/"+dv.slice(5,7)):"Tanggal";}
-  else {range=periodRange(pSel,D.date); lbl=PLBL[pSel];}
-  if(!range){box.innerHTML='<div class="note">Pilih tanggal dulu.</div>';return;}
-  const [a,b]=range;
-  const rows=H.filter(h=>h.date>=a&&h.date<=b);
-  if(!rows.length){box.innerHTML=`<div class="note">Nggak ada data di rentang itu (${a.slice(5)} s/d ${b.slice(5)}). Riset mulai ${(D.meta||{}).ayo_start||''}.</div>`;return;}
-  const avg=f=>{const v=rows.map(f).filter(x=>x!=null);return v.length?Math.round(v.reduce((x,y)=>x+y,0)/v.length):null;};
-  const K=[["Semua platform",avg(h=>h.occ.semua),avg(h=>h.prime?h.prime.semua:null)],["AYO",avg(h=>h.occ.ayo),avg(h=>h.prime?h.prime.ayo:null)],["Courtside",avg(h=>h.occ.courtside),avg(h=>h.prime?h.prime.courtside:null)]];
-  const regs=["Jakarta","Tangsel","Bandung","Lainnya"].map(rg=>[rg,avg(h=>h.prime_region?h.prime_region[rg]:null),avg(h=>h.occ_region?h.occ_region[rg]:null)]).filter(x=>x[1]!=null||x[2]!=null);
-  const GN={"3255":"Cibis","859":"Bintaro","2513":"Bandung"};
-  const goatA=Object.keys(GN).map(id=>[GN[id],avg(h=>h.goat?h.goat[id]:null)]).filter(x=>x[1]!=null);
-  const kpi=K.map(k=>`<div class="kpi"><div class="n">${k[2]==null?'–':k[2]+'%'}</div><div class="l">${k[0]} · prime 17–21</div><div class="s">semua jam ${k[1]==null?'–':k[1]+'%'}</div></div>`).join("");
-  const mini=arr=>arr.map(x=>`<span class="pill" style="margin:2px 4px 2px 0">${x[0]} <b style="color:#fff">${x[1]}%</b></span>`).join("");
-  box.innerHTML=`<div class="note" style="margin:2px 0 8px">${lbl} · ${rows.length} hari (${a.slice(5)}${a!==b?' s/d '+b.slice(5):''})</div>
-    <div class="kpis">${kpi}</div>
-    <div style="margin-top:10px"><div class="note" style="margin-bottom:4px">Per wilayah (semua platform) — prime 17–21 · semua jam</div>${regs.map(x=>`<span class="pill" style="margin:2px 4px 2px 0">${x[0]} <b style="color:#fff">${x[1]==null?'–':x[1]+'%'}</b> · ${x[2]==null?'–':x[2]+'%'}</span>`).join("")}</div>
-    <div style="margin-top:8px"><div class="note" style="margin-bottom:4px">GOAT — okupansi semua jam</div>${mini(goatA)}</div>
-    <div class="pill" style="margin-top:6px">Rata-rata harian (tiap hari dihitung dulu, lalu dirata-rata), semua hari termasuk akhir pekan.</div>`;
+  const box=$("#periode"); if(!box)return;
+  const R=curRange();
+  if(!R){box.innerHTML='<div class="note">Pilih tanggal dulu.</div>';return;}
+  const [a,b,lbl]=R;
+  const mk=(lab,p,o,s)=>`<div class="kpi"><div class="n">${p==null?'–':p+'%'}</div><div class="l">${lab} · prime 17–21</div><div class="s">semua jam ${o==null?'–':o+'%'}${s?'<br>'+s:''}</div></div>`;
+  if(VD){
+    const {acc,dates}=accVD(a,b);
+    if(!dates.length){box.innerHTML=`<div class="note">Nggak ada data di rentang ${rangeTxt(a,b)}. Riset mulai ${fd((D.meta||{}).ayo_start||a)}.</div>`;return;}
+    const sum=f=>{let s=0,bb=0,ps=0,pb=0,ss=0,sb=0,qs=0,qb=0,n=0;for(const k in acc){if(!f(k))continue;const e=acc[k];s+=e.s;bb+=e.b;ps+=e.ps;pb+=e.pb;ss+=e.ss;sb+=e.sb;qs+=e.qs;qb+=e.qb;n++;}return {o:rp(bb,s),p:rp(pb,ps),so:rp(sb,ss),sp:rp(qb,qs),n};};
+    const K=[["Semua platform","semua"],["AYO","ayo"],["Courtside","courtside"]].map(([l,src])=>{const x=sum(k=>srcOK(k,src));
+      return mk(l,x.p,x.o,(x.n?x.n+" venue":"")+(x.so!=null?` · <span style="color:var(--gold)">update sore: prime ${x.so}%</span> (pagi ${x.sp}%)`:""));}).join("");
+    const regs=["Jakarta","Tangsel","Bandung","Lainnya"].map(rg=>[rg,sum(k=>srcOK(k,"semua")&&VD.v[k].r===rg)]).filter(x=>x[1].n);
+    const GN={a3255:"Cibis",a859:"Bintaro",a2513:"Bandung"};
+    const goat=Object.keys(GN).filter(k=>acc[k]).map(k=>[GN[k],rp(acc[k].pb,acc[k].ps),rp(acc[k].b,acc[k].s)]);
+    const wd=dates.filter(d=>{const g=new Date(d+"T00:00:00").getDay();return g>0&&g<6;}).length;
+    box.innerHTML=`<div class="note" style="margin:2px 0 8px"><b>${lbl}</b> · ${rangeTxt(a,b)} · ${dates.length} hari data (${wd} hari kerja)</div>
+      <div class="kpis">${K}</div>
+      <div style="margin-top:10px"><div class="note" style="margin-bottom:4px">Per wilayah (semua platform) — <b>prime</b> · semua jam</div>${regs.map(x=>`<span class="pill" style="margin:2px 4px 2px 0">${x[0]} <b style="color:#fff">${x[1].p==null?'–':x[1].p+'%'}</b> · ${x[1].o==null?'–':x[1].o+'%'}</span>`).join("")}</div>
+      <div style="margin-top:8px"><div class="note" style="margin-bottom:4px">GOAT — <b>prime</b> · semua jam</div>${goat.map(x=>`<span class="pill" style="margin:2px 4px 2px 0">${x[0]} <b style="color:#fff">${x[1]==null?'–':x[1]+'%'}</b> · ${x[2]==null?'–':x[2]+'%'}</span>`).join("")}</div>
+      <div class="pill" style="margin-top:6px">Total slot terisi ÷ total slot di rentang ini (ditimbang per slot), semua hari termasuk akhir pekan. Data tiap hari = snapshot pagi.</div>`;
+    return;
+  }
+  loadVD();
+  // cadangan selama data per venue belum termuat: rata-rata harian dari histori
+  const H=(D.hist||[]).filter(h=>h.date>=a&&h.date<=b);
+  if(!H.length){box.innerHTML=`<div class="note">Memuat data…</div>`;return;}
+  const avg=f=>{const v=H.map(f).filter(x=>x!=null);return v.length?Math.round(v.reduce((x,y)=>x+y,0)/v.length):null;};
+  box.innerHTML=`<div class="note" style="margin:2px 0 8px"><b>${lbl}</b> · ${rangeTxt(a,b)} · ${H.length} hari (memuat detail…)</div><div class="kpis">`+
+    [["Semua platform","semua"],["AYO","ayo"],["Courtside","courtside"]].map(([l,k])=>mk(l,avg(h=>h.prime?h.prime[k]:null),avg(h=>h.occ[k]))).join("")+`</div>`;
 }
 
 function venuesFor(src,reg,q){
@@ -292,7 +331,8 @@ function renderKPI(){
   const prT=vToday.length?Math.round(vToday.reduce((a,x)=>a+(x.occ_prime||0),0)/vToday.length):0;
   const m=D.meta||{};
   $("#kpinote").innerHTML=`${SRC_LBL[fSrc]} · ${GMAP[fReg]}. Angka di atas = <b>rata-rata hari kerja (Sen–Jum)</b> dari ${r.hari_data??"–"} hari kerja data, ditimbang per slot — sama dengan cara hitung artifact riset. `+
-    `<span style="white-space:nowrap">Snapshot pagi ${String(m.data_tgl||D.date||"").slice(8,10)}/${String(m.data_tgl||D.date||"").slice(5,7)}: ${vToday.length} venue buka slot, prime ${prT}% · semua jam ${occT}%.</span>`;
+    `<span style="white-space:nowrap">Snapshot pagi ${String(m.data_tgl||D.date||"").slice(8,10)}/${String(m.data_tgl||D.date||"").slice(5,7)}: ${vToday.length} venue buka slot, prime ${prT}% · semua jam ${occT}%.</span>`+
+    (D.sore&&D.sore.tgl===D.date&&D.sore.prime[fSrc]!=null?` <span style="white-space:nowrap;color:var(--gold)">Update sore ${D.sore.jam}: prime ${D.sore.prime[fSrc]}% (pagi ${D.sore.prime_pagi[fSrc]}%).</span>`:"");
 }
 
 function renderRekap(){
@@ -367,14 +407,32 @@ function renderOverlap(){
 }
 
 function renderTable(){
-  const v=venuesFor(fSrc,fReg,vQuery).slice().sort((a,b)=>a.region.localeCompare(b.region)||((b.p_avg??-1)-(a.p_avg??-1)));
-  $("#vcount").textContent="("+v.length+" venue)";
-  $("#vtable tbody").innerHTML=v.map(x=>`<tr class="${x.goat?'goat':''}">
+  const R=curRange();
+  const bySrcKey={};(D.venues||[]).forEach(x=>{if(x.key)bySrcKey[x.key]=x;});
+  let rows;
+  if(VD&&R){
+    const [a,b,lbl]=R; const {acc,dates}=accVD(a,b); const one=dates.length===1;
+    rows=Object.keys(acc).filter(k=>srcOK(k,fSrc)).map(k=>{const m=VD.v[k],e=acc[k],t=bySrcKey[k];
+      const lap=+Object.keys(e.lap).sort((x,y)=>e.lap[y]-e.lap[x])[0];const hp=med(e.hp);
+      return {name:m.n,region:m.r,src:t?t.src:(m.s==="cs"?"courtside":"ayo"),courts:lap,p:rp(e.pb,e.ps),o:rp(e.b,e.s),
+        x:one?(e.sn?rp(e.sb,e.ss):null):e.n,harga:hp==null?null:Math.round(hp),goat:k==="a859"||k==="a3255"||k==="a2513"};});
+    $("#vth-x").innerHTML=one?"Prime<br>update sore":"Hari data";
+    $("#vnote").innerHTML=`Periode: <b>${lbl} · ${rangeTxt(a,b)}</b> (${dates.length} hari) — ikut pilihan di <a href="#p-sel" style="color:var(--lilac)">Ringkasan okupansi per periode ↑</a>. <b>Prime</b> = jam 17–21, <b>Semua jam</b> = seharian, ditimbang per slot; harga = median harga prime per jam.`+(one?` Kolom <b>update sore</b> = cek ulang slot prime jam 15.30 (booking yang masuk siang ikut kehitung).`:"");
+  }else{
+    loadVD();
+    rows=(D.venues||[]).map(x=>({name:x.name,region:x.region,src:x.src,courts:x.courts,p:x.p_avg,o:x.o_avg,x:x.hari,harga:x.harga_prime,goat:x.goat}));
+    $("#vth-x").innerHTML="Hari data";
+    $("#vnote").innerHTML="Rata-rata hari kerja sejak mulai riset (memuat data per periode…). <b>Prime</b> = jam 17–21, <b>Semua jam</b> = seharian.";
+  }
+  if(fReg!=="semua")rows=rows.filter(x=>x.region===fReg);
+  if(vQuery)rows=rows.filter(x=>x.name.toLowerCase().includes(vQuery));
+  rows.sort((a,b)=>a.region.localeCompare(b.region)||((b.p??-1)-(a.p??-1)));
+  $("#vcount").textContent="("+rows.length+" venue)";
+  $("#vtable tbody").innerHTML=rows.map(x=>`<tr class="${x.goat?'goat':''}">
     <td>${x.goat?'<span class="gstar">★ </span>':''}${x.name}</td><td class="hide-m">${x.region}</td>
     <td class="hide-m"><span class="tag t-${x.src}">${x.src==='both'?'2 sumber':x.src}</span></td>
-    <td class="num">${x.courts}</td><td class="num"><b>${pctN(x.p_avg)}</b></td><td class="num">${pctN(x.o_avg)}</td>
-    <td class="num hide-m">${pct(x.occ_prime)}</td><td class="num">${fmtRb(x.harga_prime)}</td>
-    <td class="num hide-m">${fmtRb(x.harga_siang)}</td></tr>`).join("");
+    <td class="num">${x.courts||'–'}</td><td class="num"><b>${pctN(x.p)}</b></td><td class="num">${pctN(x.o)}</td>
+    <td class="num hide-m">${x.x==null?'–':(typeof x.x==="number"&&$("#vth-x").textContent.startsWith("Hari")?x.x:pctN(x.x))}</td><td class="num">${fmtRb(x.harga)}</td></tr>`).join("");
 }
 
 let chT,chTier,chGoat,chJam,chWk,chUk,gSel="Cibis";
@@ -459,9 +517,11 @@ function renderStamp(){
   $("#s-update").textContent=D.updated||"—";
   // berikutnya: 06.45 WIB besok (atau hari ini kalau belum lewat)
   const now=new Date(), wib=new Date(now.getTime()+ (now.getTimezoneOffset()+420)*60000);
-  let nx=new Date(wib); nx.setHours(6,45,0,0); if(wib>=nx) nx.setDate(nx.getDate()+1);
+  const c1=new Date(wib);c1.setHours(6,45,0,0);const c2=new Date(wib);c2.setHours(15,30,0,0);
+  let nx=wib<c1?c1:(wib<c2?c2:new Date(c1.getTime()+864e5));
   const hr=["Minggu","Senin","Selasa","Rabu","Kamis","Jumat","Sabtu"][nx.getDay()];
-  $("#s-next").textContent=`${hr}, ${String(nx.getDate()).padStart(2,"0")}/${String(nx.getMonth()+1).padStart(2,"0")} 06.45 WIB`;
+  $("#s-next").textContent=`${hr}, ${String(nx.getDate()).padStart(2,"0")}/${String(nx.getMonth()+1).padStart(2,"0")} ${nx.getHours()===6?"06.45 (pagi)":"15.30 (sore)"} WIB ±`;
+  if(D.sore&&D.sore.tgl===D.date)$("#s-update").textContent=(D.updated||"")+" · sore "+D.sore.jam;
   const st=D.src_status||{};
   const chip=(k,lbl)=>{const ok=(st[k]||"").startsWith("ok");return `<span class="dot" style="background:${ok?'var(--ok)':'var(--bad)'}"></span>${lbl}: ${st[k]||'—'}`;};
   $("#srcbar").innerHTML=`${chip("ayo","AYO")} &nbsp;·&nbsp; ${chip("courtside","Courtside")}`;
@@ -469,7 +529,7 @@ function renderStamp(){
 
 function renderMetod(){
   const c=D.counts||{};
-  $("#metod").innerHTML=`Data ditarik otomatis tiap hari 06.45 WIB dari AYO (ayo.co.id) dan Courtside (api.courtside.id), tanpa login. Tiap hari dicatat <b>per venue</b>: slot, slot terisi, slot prime, harga prime, jumlah lapangan.
+  $("#metod").innerHTML=`Data ditarik otomatis tiap hari 06.45 WIB (snapshot pagi) dan 15.30 WIB (update sore: cek ulang slot prime 17–21 hari itu, disimpan terpisah, tidak mengubah rata-rata) dari AYO (ayo.co.id) dan Courtside (api.courtside.id), tanpa login. Tiap hari dicatat <b>per venue</b>: slot, slot terisi, slot prime, harga prime, jumlah lapangan.
   <br><br><b>Okupansi</b> = slot terisi ÷ total slot (di AYO terisi = tidak tersedia; di Courtside = tidak bisa dibooking, termasuk yang diblok venue). <b>Prime</b> = jam mulai 17–21; <b>semua jam</b> = seharian; <b>di luar prime</b> = sisanya. Harga per jam, dalam ribuan.
   <br><br><b>Rata-rata hari kerja</b> = total slot terisi ÷ total slot dari semua hari Senin–Jumat sejak mulai riset — <b>sama dengan cara hitung artifact riset AYO</b> ("Peta Persaingan Padel"). Hasil AYO di sini cocok dengan artifact (Bandung Raya sama persis; Jakarta &amp; Tangsel selisih ≤0,2 poin karena artifact tidak menghitung 29 Okt).
   <br><br><b>Courtside</b> diukur dengan cara yang sama (snapshot pagi hari-H), jadi bisa dibandingkan langsung dengan AYO. Artifact Courtside lama memakai jendela 2 hari ke depan dari satu snapshot sore, jadi okupansinya lebih rendah — angkanya memang tidak akan sama.
@@ -490,8 +550,11 @@ $("#f-src").addEventListener("click",e=>{if(e.target.dataset.v){fSrc=e.target.da
 $("#f-reg").addEventListener("click",e=>{if(e.target.dataset.v){fReg=e.target.dataset.v;$$("#f-reg button").forEach(b=>b.classList.toggle("on",b===e.target));renderKPI();renderTable();renderCharts();}});
 $("#g-sel").addEventListener("click",e=>{if(e.target.dataset.v){gSel=e.target.dataset.v;$$("#g-sel button").forEach(b=>b.classList.toggle("on",b===e.target));renderGoatTrend();}});
 $("#p-sel").addEventListener("click",e=>{if(e.target.dataset.p){pSel=e.target.dataset.p;$$("#p-sel button").forEach(b=>b.classList.toggle("on",b===e.target));
-  const dp=$("#p-date"); dp.style.display=pSel==="date"?"block":"none"; if(pSel==="date"&&!dp.value)dp.value=D.date; renderPeriode();}});
-$("#p-date").addEventListener("change",()=>{if(pSel==="date")renderPeriode();});
+  const dp=$("#p-date"); dp.style.display=pSel==="date"?"block":"none"; if(pSel==="date"&&!dp.value)dp.value=D.date;
+  const pr=$("#p-range"); pr.style.display=pSel==="range"?"flex":"none";
+  if(pSel==="range"&&!$("#p-from").value){const t=new Date(D.date+"T00:00:00");t.setDate(t.getDate()-6);$("#p-from").value=_iso(t);$("#p-to").value=D.date;}
+  renderPeriode();renderTable();}});
+["#p-date","#p-from","#p-to"].forEach(id=>{const el=$(id);el.min=(D.meta||{}).ayo_start||"";el.max=D.date||"";el.addEventListener("change",()=>{renderPeriode();renderTable();});});
 $("#vsearch").addEventListener("input",e=>{vQuery=e.target.value.trim().toLowerCase();renderTable();});
 
 renderAll();

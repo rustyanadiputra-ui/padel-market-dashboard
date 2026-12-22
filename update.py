@@ -457,6 +457,11 @@ def vd_record(vd, date, ayo_raw, master, cs_res, overwrite):
     vd["d"] = {d: vd["d"][d] for d in keep}
     return True
 
+def write_vd(vd):
+    VD_PATH.write_text("{\"v\":" + json.dumps(vd["v"], ensure_ascii=False, separators=(",", ":")) + ",\n\"d\":{\n" +
+                       ",\n".join(json.dumps(d) + ":" + json.dumps(x, separators=(",", ":")) for d, x in sorted(vd["d"].items())) +
+                       "}}\n", encoding="utf-8")
+
 def keys_for(V, src):
     if src == "ayo":
         return {k for k, m in V.items() if m["s"] == "ayo"}
@@ -642,9 +647,7 @@ def build_data(date):
             if m is not None:
                 if c["source"] == "both": m["dup"] = 1
                 else: m.pop("dup", None)
-    VD_PATH.write_text("{\"v\":" + json.dumps(vd["v"], ensure_ascii=False, separators=(",", ":")) + ",\n\"d\":{\n" +
-                       ",\n".join(json.dumps(d) + ":" + json.dumps(x, separators=(",", ":")) for d, x in sorted(vd["d"].items())) +
-                       "}}\n", encoding="utf-8")
+    write_vd(vd)
     rk, pv = rekap(vd)
     daily = daily_vd(vd)
 
@@ -707,7 +710,7 @@ def build_data(date):
         e = pv.get(k)
         if not e: return None
         return round(e["b"] / e["s"] * 100) if f == "o" and e["s"] else (round(e["pb"] / e["ps"] * 100) if f == "p" and e["ps"] else None)
-    venue_table = sorted([{"name": r["name"], "region": r["region"], "src": r["source"],
+    venue_table = sorted([{"name": r["name"], "key": r.get("key"), "region": r["region"], "src": r["source"],
                            "courts": r["courts"], "occ": r["occ"], "occ_prime": r["occ_prime"],
                            "o_avg": avg_of(r.get("key"), "o"), "p_avg": avg_of(r.get("key"), "p"),
                            "hari": pv[r["key"]]["n"] if r.get("key") in pv else 0,
@@ -799,8 +802,77 @@ def inject(data):
     idx.write_text(new, encoding="utf-8")
     return True
 
+# ---------- update sore: tambah okupansi PRIME hari-H yang lebih lengkap ----------
+# Snapshot pagi belum nangkep booking yang masuk siang/sore. Jam 15.30 WIB slot prime (17-21) belum
+# lewat, jadi bisa dicek ulang. Hasilnya disimpan TERPISAH (kolom 7-8 di venue_days); semua rekap
+# "cara artifact" tetap pakai data pagi supaya tetap sebanding.
+
+def build_sore(date):
+    now = datetime.datetime.now(WIB)
+    vd = load_json(VD_PATH, {"v": {}, "d": {}})
+    if date not in vd["d"]:
+        return None                      # belum ada data pagi -> jalankan update biasa
+    if now.hour >= 17 and date == now.date().isoformat():
+        print("Jam %02d.%02d WIB: slot prime sudah mulai lewat -> update sore dilewati." % (now.hour, now.minute))
+        return False
+    master = load_json(BASE / "ayo_venues.json", {})
+    try:
+        _, _, _, ayo_raw = scrape_ayo(date, master)
+    except Exception as e:
+        print("AYO gagal:", e); ayo_raw = {}
+    try:
+        _, _, _, _, cs_res = scrape_cs(date)
+    except Exception as e:
+        print("Courtside gagal:", e); cs_res = {}
+    got = {}
+    for vid, r in (ayo_raw or {}).items():
+        if r and r.get("prime_slots"):
+            got["a%d" % int(vid)] = (r["prime_slots"], r["prime_booked"])
+    for mitra, (v, r) in (cs_res or {}).items():
+        if r and r.get("prime_slots"):
+            got["c" + mitra] = (r["prime_slots"], r["prime_booked"])
+    day = vd["d"][date]; n = 0
+    for k, x in day.items():
+        if k in got:
+            day[k] = x[:6] + [got[k][0], got[k][1]]; n += 1
+    if n < 100:
+        print("Update sore cuma dapat %d venue -> tidak disimpan." % n)
+        return False
+    write_vd(vd)
+    # ringkasan sore utk dashboard (venue yang punya data pagi DAN sore)
+    V = vd["v"]; out = {"tgl": date, "jam": "%02d.%02d" % (now.hour, now.minute), "venue": n,
+                        "prime": {}, "prime_pagi": {}, "region": {}}
+    def agg(keys):
+        xs = [x for k, x in day.items() if k in keys and len(x) >= 8 and x[6]]
+        ps = sum(x[6] for x in xs); pb = sum(x[7] for x in xs)
+        qs = sum(x[2] for x in xs); qb = sum(x[3] for x in xs)
+        return (round(pb / ps * 100) if ps else None), (round(qb / qs * 100) if qs else None)
+    for s_ in ("semua", "ayo", "courtside"):
+        out["prime"][s_], out["prime_pagi"][s_] = agg(keys_for(V, s_))
+    for rg in ("Jakarta", "Tangsel", "Bandung", "Lainnya"):
+        a, b = agg({k for k in keys_for(V, "semua") if V[k].get("r") == rg})
+        if a is not None:
+            out["region"][rg] = [a, b]
+    idx = BASE / "index.html"; html = idx.read_text(encoding="utf-8")
+    D = json.loads(re.search(r"const D=(\{.*?\});", html, re.S).group(1))
+    D["sore"] = out
+    for r in D.get("venues", []):
+        x = day.get(r.get("key") or "")
+        r["p_sore"] = round(x[7] / x[6] * 100) if x and len(x) >= 8 and x[6] else None
+    inject(D)
+    print("Update sore %s: %d venue, prime pagi %s%% -> sore %s%%" % (date, n, out["prime_pagi"]["semua"], out["prime"]["semua"]))
+    return True
+
 def main():
-    date = sys.argv[1] if len(sys.argv) > 1 else datetime.datetime.now(WIB).date().isoformat()
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    date = args[0] if args else datetime.datetime.now(WIB).date().isoformat()
+    now = datetime.datetime.now(WIB)
+    if "--sore" in sys.argv or (not args and now.hour >= 12):
+        print("Update sore", date, "...")
+        res = build_sore(date)
+        if res is not None:
+            return
+        print("Belum ada data pagi %s -> jalankan update biasa." % date)
     print("Scrape", date, "...")
     data = build_data(date)
     print("Sumber:", data["src_status"])

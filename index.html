@@ -82,6 +82,7 @@ tr.goat td{background:var(--tint)}
 .tag{font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600}
 .t-ayo{color:#1f6f82;background:#e3f2f6}
 .t-courtside{color:var(--grape);background:var(--tint)}
+.t-warn{color:#9a5b06;background:#fdf1dc;white-space:nowrap}
 .t-both{color:#8a5a00;background:#fbf0d9}
 .gstar{color:var(--violet)}
 .bar{height:8px;border-radius:5px;background:linear-gradient(90deg,var(--violet),var(--lilac));min-width:3px}
@@ -488,14 +489,15 @@ function renderRank(){
     ["Jakarta","Tangsel","Bandung"].forEach(rg=>{
       R[rg]=Object.keys(acc).filter(k=>srcOK(k,"semua")&&VD.v[k].r===rg&&acc[k].n>=minN)
         .sort((x,y)=>(acc[y].pb/acc[y].ps-acc[x].pb/acc[x].ps)||(acc[y].ps-acc[x].ps))
-        .map(k=>({name:VD.v[k].n,src:bySrc[k]||(VD.v[k].s==="cs"?"courtside":"ayo"),occ:Math.round(acc[k].pb/acc[k].ps*100),goat:KG[k]?1:0}));});
-    note=`Urut okupansi prime (17–21), rata-rata hari kerja (Sen–Jum), ditimbang per slot. Periode: <b>${LBL[rPer]}</b>`+(wd.length?` (${wd.length} hari kerja, ${rangeTxt(wd[0],wd[wd.length-1])})`:" (belum ada hari kerja)")+`. Minimal ${minN} hari data. ★ = venue GOAT (kalau di luar 8 besar, posisinya tetap ditampilkan).`;
+        .map(k=>({name:VD.v[k].n,src:bySrc[k]||(VD.v[k].s==="cs"?"courtside":"ayo"),occ:Math.round(acc[k].pb/acc[k].ps*100),goat:KG[k]?1:0,n:acc[k].n,tot:wd.length}));});
+    note=`Urut okupansi prime (17–21), rata-rata hari kerja (Sen–Jum), ditimbang per slot. Periode: <b>${LBL[rPer]}</b>`+(wd.length?` (${wd.length} hari kerja, ${rangeTxt(wd[0],wd[wd.length-1])})`:" (belum ada hari kerja)")+`. Minimal ${minN} hari data. ★ = venue GOAT (kalau di luar 8 besar, posisinya tetap ditampilkan).`+
+      (wd.length>=3?` <span class="tag t-warn">data 5/${wd.length} hr</span> = datanya kurang dari 70% hari di periode ini (misal Courtside baru dicatat sejak 16/12, venue baru buka, atau sempat tidak buka slot), jadi angkanya belum sebanding dengan venue yang datanya lengkap.`:"");
   }else{loadVD();R=D.rank||{};note="Urut okupansi prime (17–21) rata-rata hari kerja sejak mulai riset, minimal 3 hari data.";}
   $("#rank-note").innerHTML=note;
   $("#rank").innerHTML=["Jakarta","Tangsel","Bandung"].map(rg=>{
     const L=R[rg]||[], top=L.slice(0,8), gi=L.findIndex(x=>x.goat);
     const li=(x,i)=>`<li><span class="i">${i+1}</span>
-      <span>${x.goat?'<span class="gstar">★ </span>':''}${esc(x.name)} <span class="tag t-${x.src}">${x.src==='both'?'2 sumber':x.src}</span></span>
+      <span>${x.goat?'<span class="gstar">★ </span>':''}${esc(x.name)} <span class="tag t-${x.src}">${x.src==='both'?'2 sumber':x.src}</span>${x.tot>=3&&x.n<x.tot*0.7?` <span class="tag t-warn" title="Cuma ${x.n} dari ${x.tot} hari kerja yang tercatat — belum sebanding">data ${x.n}/${x.tot} hr</span>`:""}</span>
       <span class="o">${pct(x.occ)}</span></li>`;
     let items=top.map(li).join("");
     if(gi>=8)items+=`<li class="pill" style="justify-content:center">…</li>`+li(L[gi],gi);

@@ -268,6 +268,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <h2>Ranking okupansi prime per wilayah</h2>
   <div class="note" style="margin:-2px 0 8px" id="rank-note">Urut okupansi prime (17–21) rata-rata hari kerja, minimal 3 hari data.</div>
   <div class="seg" id="r-per" style="margin:12px 0 2px;flex-wrap:wrap"><button data-v="7">7 hari</button><button data-v="30">30 hari</button><button data-v="month">Bulan ini</button><button data-v="lastmonth">Bulan lalu</button><button data-v="all" class="on">Sejak mulai</button></div>
+  <div class="seg" id="r-full" style="margin:8px 0 2px 6px"><button data-v="0" class="on">Semua venue</button><button data-v="1">Data lengkap saja</button></div>
   <div class="col3" id="rank"></div>
 
   <h2>Status venue</h2>
@@ -478,8 +479,9 @@ function rankRange(){const all=Object.keys(VD.d).sort(),last=all[all.length-1];l
   if(rPer==="7"||rPer==="30"){const t=new Date(last+"T00:00:00");t.setDate(t.getDate()-(+rPer)+1);a=_iso(t);}
   else if(rPer==="month"||rPer==="lastmonth"){[a,b]=periodRange(rPer,last);}
   return all.filter(d=>d>=a&&d<=b);}
+let rFull=0;
 function renderRank(){
-  let R={},note;
+  let R={},note;const hid={Jakarta:0,Tangsel:0,Bandung:0};
   const LBL={"7":"7 hari terakhir","30":"30 hari terakhir",month:"bulan ini",lastmonth:"bulan lalu",all:"sejak mulai riset"};
   if(VD){
     const dates=rankRange(), wd=dates.filter(isWk), acc={};
@@ -489,9 +491,12 @@ function renderRank(){
     ["Jakarta","Tangsel","Bandung"].forEach(rg=>{
       R[rg]=Object.keys(acc).filter(k=>srcOK(k,"semua")&&VD.v[k].r===rg&&acc[k].n>=minN)
         .sort((x,y)=>(acc[y].pb/acc[y].ps-acc[x].pb/acc[x].ps)||(acc[y].ps-acc[x].ps))
-        .map(k=>({name:VD.v[k].n,src:bySrc[k]||(VD.v[k].s==="cs"?"courtside":"ayo"),occ:Math.round(acc[k].pb/acc[k].ps*100),goat:KG[k]?1:0,n:acc[k].n,tot:wd.length}));});
+        .map(k=>({name:VD.v[k].n,src:bySrc[k]||(VD.v[k].s==="cs"?"courtside":"ayo"),occ:Math.round(acc[k].pb/acc[k].ps*100),goat:KG[k]?1:0,n:acc[k].n,tot:wd.length}));
+      const low=x=>x.tot>=3&&x.n<x.tot*0.7;
+      hid[rg]=R[rg].filter(x=>low(x)&&!x.goat).length;
+      if(rFull)R[rg]=R[rg].filter(x=>!low(x)||x.goat);});
     note=`Urut okupansi prime (17–21), rata-rata hari kerja (Sen–Jum), ditimbang per slot. Periode: <b>${LBL[rPer]}</b>`+(wd.length?` (${wd.length} hari kerja, ${rangeTxt(wd[0],wd[wd.length-1])})`:" (belum ada hari kerja)")+`. Minimal ${minN} hari data. ★ = venue GOAT (kalau di luar 8 besar, posisinya tetap ditampilkan).`+
-      (wd.length>=3?` <span class="tag t-warn">data 5/${wd.length} hr</span> = datanya kurang dari 70% hari di periode ini (misal Courtside baru dicatat sejak 16/12, venue baru buka, atau sempat tidak buka slot), jadi angkanya belum sebanding dengan venue yang datanya lengkap.`:"");
+      (wd.length>=3?` <span class="tag t-warn">data 5/${wd.length} hr</span> = datanya kurang dari 70% hari di periode ini (misal Courtside baru dicatat sejak 16/12, venue baru buka, atau sempat tidak buka slot), jadi angkanya belum sebanding dengan venue yang datanya lengkap.`+(rFull?` <b>Mode "Data lengkap saja"</b>: venue berlabel disembunyikan (${hid.Jakarta+hid.Tangsel+hid.Bandung} venue), peringkat dihitung ulang tanpa mereka. Venue GOAT tetap tampil.`:""):"");
   }else{loadVD();R=D.rank||{};note="Urut okupansi prime (17–21) rata-rata hari kerja sejak mulai riset, minimal 3 hari data.";}
   $("#rank-note").innerHTML=note;
   $("#rank").innerHTML=["Jakarta","Tangsel","Bandung"].map(rg=>{
@@ -501,7 +506,7 @@ function renderRank(){
       <span class="o">${pct(x.occ)}</span></li>`;
     let items=top.map(li).join("");
     if(gi>=8)items+=`<li class="pill" style="justify-content:center">…</li>`+li(L[gi],gi);
-    return `<div class="card rank" style="padding:10px 13px"><div style="font-weight:700;font-size:13.5px;margin:4px 2px 6px">${rg} <span class="pill" style="font-weight:400">· ${L.length} venue</span></div><ol>${items||'<li class="pill">—</li>'}</ol></div>`;
+    return `<div class="card rank" style="padding:10px 13px"><div style="font-weight:700;font-size:13.5px;margin:4px 2px 6px">${rg} <span class="pill" style="font-weight:400">· ${L.length} venue${rFull&&hid[rg]?` (${hid[rg]} disembunyikan)`:""}</span></div><ol>${items||'<li class="pill">—</li>'}</ol></div>`;
   }).join("");
 }
 
@@ -829,6 +834,7 @@ $("#p-sel").addEventListener("click",e=>{if(e.target.dataset.p){pSel=e.target.da
 ["#p-date","#p-from","#p-to"].forEach(id=>{const el=$(id);el.min=(D.meta||{}).ayo_start||"";el.max=D.date||"";el.addEventListener("change",()=>{renderPeriode();renderTable();});});
 kInit();
 $("#r-per").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;rPer=v;$$("#r-per button").forEach(b=>b.classList.toggle("on",b===e.target));renderRank();});
+$("#r-full").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;rFull=+v;$$("#r-full button").forEach(b=>b.classList.toggle("on",b===e.target));renderRank();});
 $("#vsearch").addEventListener("input",e=>{vQuery=e.target.value.trim().toLowerCase();renderTable();});
 
 renderAll();

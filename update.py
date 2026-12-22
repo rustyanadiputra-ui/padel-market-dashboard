@@ -391,6 +391,49 @@ def compute_status(hist):
 # ditimbang per slot (total terisi ÷ total slot), prime = jam mulai 17–21.
 
 VD_PATH = DATA / "venue_days.json"
+JD_PATH = DATA / "jam_days.json"   # okupansi PER JAM tiap hari (mulai 23 Des 2026), dipakai grafik jam ramai hari kerja vs akhir pekan
+GOAT_KEYS = ("a3255", "a859", "a2513")
+
+def jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite):
+    """Simpan total slot & terisi per jam (6..23) per sumber x wilayah, plus per venue GOAT.
+    Format: {date: {"ayo": {wil: {jam: [slot, terisi]}}, "cs": {...}, "csd": {... venue Courtside yg juga ada di AYO},
+    "g": {key_goat: {jam: [slot, terisi]}}}. 'semua' = ayo + cs - csd (venue 2 sumber dihitung sekali)."""
+    jd = load_json(JD_PATH, {})
+    if date in jd and not overwrite:
+        return
+    day = dict(jd.get(date, {}))
+    def add(dst, bh):
+        for h, (t, b) in (bh or {}).items():
+            e = dst.setdefault(str(int(h)), [0, 0]); e[0] += t; e[1] += b
+    if ayo_raw:
+        a, g = {}, {}
+        for vid, r in ayo_raw.items():
+            if not r or r.get("slots", 0) <= 0 or str(vid) not in master:
+                continue
+            bk = bucket(master[str(vid)][1])
+            if not bk:
+                continue
+            add(a.setdefault(bk, {}), r.get("byhour"))
+            key = "a%d" % int(vid)
+            if key in GOAT_KEYS:
+                add(g.setdefault(key, {}), r.get("byhour"))
+        day["ayo"] = a; day["g"] = g
+    if cs_res:
+        dup = {c.get("key") for c in (cs_rows or []) if c.get("source") == "both"}
+        c, cd = {}, {}
+        for mitra, (v, r) in cs_res.items():
+            if not r or r.get("slots", 0) <= 0:
+                continue
+            add(c.setdefault(v["region"], {}), r.get("byhour"))
+            if "c" + mitra in dup:
+                add(cd.setdefault(v["region"], {}), r.get("byhour"))
+        day["cs"] = c; day["csd"] = cd
+    if not day:
+        return
+    jd[date] = day
+    jd = {d: jd[d] for d in sorted(jd)[-400:]}
+    JD_PATH.write_text("{\n" + ",\n".join(json.dumps(d) + ":" + json.dumps(x, separators=(",", ":")) for d, x in sorted(jd.items())) + "}\n",
+                       encoding="utf-8")
 GRUP = {"Semua wilayah": ("Jakarta", "Tangsel", "Bandung", "Lainnya"),
         "Jakarta & Tangsel": ("Jakarta", "Tangsel"), "Jakarta": ("Jakarta",),
         "Tangsel": ("Tangsel",), "Bandung Raya": ("Bandung",), "Lainnya": ("Lainnya",)}
@@ -648,6 +691,10 @@ def build_data(date):
                 if c["source"] == "both": m["dup"] = 1
                 else: m.pop("dup", None)
     write_vd(vd)
+    try:
+        jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite=not late)
+    except Exception as e:
+        print("jam_days gagal disimpan:", e)
     rk, pv = rekap(vd)
     daily = daily_vd(vd)
 

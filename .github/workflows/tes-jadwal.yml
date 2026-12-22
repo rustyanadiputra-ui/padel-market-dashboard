@@ -1,0 +1,11 @@
+name: Tes jadwal (sementara)
+# Workflow sementara untuk membuktikan jadwal GitHub sudah terpicu. Tidak menyentuh data. Akan dihapus.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  tes:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Jadwal terpicu $(TZ=Asia/Jakarta date '+%F %H.%M') WIB"

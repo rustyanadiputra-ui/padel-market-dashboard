@@ -1,0 +1,28 @@
+[
+ {
+  "tgl": "2026-12-23",
+  "jam": "05.27",
+  "mode": "pagi",
+  "pemicu": "workflow_dispatch",
+  "ayo": {
+   "dicoba": 488,
+   "berhasil": 488,
+   "gagal": 0,
+   "tanpa_slot": 31,
+   "tanpa_halaman_booking": 0,
+   "punya_slot": 457,
+   "persen_berhasil": 100.0,
+   "venue_gagal": []
+  },
+  "courtside": {
+   "dicoba": 418,
+   "berhasil": 418,
+   "gagal": 0,
+   "tanpa_slot": 6,
+   "tanpa_halaman_booking": 5,
+   "punya_slot": 407,
+   "persen_berhasil": 100.0,
+   "venue_gagal": []
+  }
+ }
+]

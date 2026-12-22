@@ -255,6 +255,15 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="note" style="margin:-2px 0 8px" id="demnote"></div>
   <div class="chartbox" style="height:300px"><canvas id="demand"></canvas></div>
 
+  <h2>Booking 7 hari ke depan <span class="pill">AYO · dicek tiap pagi</span></h2>
+  <div class="note" style="margin:-2px 0 8px" id="fwnote">Seberapa penuh 7 hari ke depan <b>sudah</b> dipesan saat dicek pagi ini — tanda awal sebelum okupansi hari-H keluar.</div>
+  <div class="krow">
+    <div class="seg" id="fw-scope"><button data-v="pasar" class="on">Pasar</button><button data-v="a3255">Cibis</button><button data-v="a859">Bintaro</button><button data-v="a2513">Bandung</button></div>
+    <div class="seg" id="fw-m"><button data-v="p" class="on">Prime 17–21</button><button data-v="a">Semua jam</button></div>
+  </div>
+  <div class="chartbox" style="height:300px"><canvas id="fwd"></canvas></div>
+  <div class="kana" id="fwinsight" style="display:none"></div>
+
   <h2>Pantau kompetitor <span class="pill">lo yang pilih</span></h2>
   <div class="note" style="margin:-2px 0 8px">Pilih venue GOAT, lalu tambah kompetitor yang mau dipantau: ketik nama venue dari AYO atau Courtside (maks. 8). Angka = <b>rata-rata sesuai tombol jenis hari di atas</b> (bawaan: hari kerja Sen–Jum), ditimbang per slot; <b>prime</b> = jam 17–21. Daftar ini sementara, hilang kalau halaman di-refresh.</div>
   <div class="krow">
@@ -605,7 +614,7 @@ function renderTable(){
     <td class="num hide-m">${x.x==null?'–':(typeof x.x==="number"&&$("#vth-x").textContent.startsWith("Hari")?x.x:pctN(x.x))}</td><td class="num">${fmtRb(x.harga)}</td></tr>`).join("");
 }
 
-let chT,chTier,chGoat,chJam,chWk,chUk,chDem,chSc,gSel="a3255",gMode="w";
+let chFw,chT,chTier,chGoat,chJam,chWk,chUk,chDem,chSc,gSel="a3255",gMode="w";
 function chartStyle(){
   const C=Chart.defaults, small=window.innerWidth<720;
   C.font.family='-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",sans-serif';
@@ -638,7 +647,7 @@ function renderCharts(){
   if(!window.Chart)return;
   chartStyle();
   const g={color:"#86868b"};
-  renderTrend();renderDemand();
+  renderTrend();renderDemand();renderFwd();
   const RR=RK(fSrc,fReg)||{};
   renderScatter(RR);
   renderJam();
@@ -871,6 +880,10 @@ function renderQuick(){
   const pnl=k=>cnt[k]>=(wm.length+wp.length)*0.8&&inFilt(k),bk=ds=>{let s=0;ds.forEach(d=>{const day=VD.d[d];for(const k in day)if(pnl(k))s+=day[k][3];});return ds.length?s/ds.length:null;};
   const bm=bk(wm),bp=bk(wp);
   if(bm&&bp){const ch=Math.round((bm-bp)/bp*100);pts.push(`<b>Permintaan:</b> slot prime terisi per hari kerja bulan ini ${ch>0?"naik":"turun"} ${b(Math.abs(ch)+"%")} dibanding bulan lalu (venue yang sama, ${Math.round(bm)} vs ${Math.round(bp)} slot/hari)${ch<=-5?" — pasar sedang melambat, wajar kalau okupansi GOAT ikut turun.":ch>=5?" — pasar sedang tumbuh.":"."}`);}
+  if(FWL){const f=k=>VD.v[k]&&VD.v[k].s==="ayo"&&(fReg==="semua"||VD.v[k].r===fReg),T=fwSumLatest(f),ps=T.reduce((a,x)=>a+x[2],0),pb=T.reduce((a,x)=>a+x[3],0);
+    const gx=Object.keys(GNM).filter(k=>FWL.d[k]).map(k=>{let s=0,b=0;FWL.d[k].forEach(x=>{if(x){s+=x[2];b+=x[3];}});return `${GNM[k]} ${s?Math.round(b/s*100):0}%`;});
+    pts.push(`<b>Booking ke depan</b> (dicek ${fd(FWL.date)}): prime 7 hari ke depan sudah terisi ${b((ps?Math.round(pb/ps*100):0)+"%")} di pasar AYO; GOAT: ${gx.join(" · ")}.`);}
+  else loadFW();
   const pc=priceChanges().list,up=pc.filter(x=>x.ch>0).length;
   pts.push(`<b>Harga:</b> ${pc.length?`${pc.length} venue ubah harga prime ≥10% dalam 2 minggu terakhir (${up} naik, ${pc.length-up} turun) — detail di bagian Perubahan harga.`:"tidak ada venue yang ubah harga prime ≥10% dalam 2 minggu terakhir."}`);
   const S=D.status||{};
@@ -1007,6 +1020,71 @@ function kInit(){
   $("#k-chips").addEventListener("click",e=>{const k=e.target.dataset.k;if(!k)return;kList[kGoat]=kCur().filter(x=>x!==k);kSave();renderKomp();});
   $("#k-sug").addEventListener("click",kSuggest);}
 
+// ---- booking 7 hari ke depan (data/forward_latest.json + riwayat data/forward.json) ----
+let FW=null,FWL=null,fwTry=false,fwScope="pasar",fwM="p";
+function loadFW(){if(fwTry)return;fwTry=true;const q="?d="+encodeURIComponent(D.updated||"");
+  Promise.all([fetch("data/forward_latest.json"+q).then(r=>r.ok?r.json():null).catch(()=>null),fetch("data/forward.json"+q).then(r=>r.ok?r.json():{}).catch(()=>({}))])
+    .then(([a,b])=>{FWL=a;FW=b||{};renderFwd();renderQuick();});}
+const addDay=(d,n)=>{const t=new Date(d+"T00:00:00");t.setDate(t.getDate()+n);return _iso(t);};
+const dayLbl=d=>HARI[new Date(d+"T00:00:00").getDay()].slice(0,3)+" "+fd(d);
+function fwKeys(scope){ // venue AYO yang dihitung: pasar = ikut filter wilayah; GOAT = venue itu + pembanding wilayahnya
+  if(scope==="pasar")return {main:k=>VD.v[k]&&VD.v[k].s==="ayo"&&(fReg==="semua"||VD.v[k].r===fReg),cmp:null};
+  const w=(VD.v[scope]||{}).w;return {main:k=>k===scope,cmp:k=>VD.v[k]&&VD.v[k].s==="ayo"&&VD.v[k].w===w&&k!==scope,w};}
+const fwPct=(x,m)=>{if(!x)return null;const s=m==="p"?x[2]:x[0],b=m==="p"?x[3]:x[1];return s?Math.round(b/s*100):null;};
+function fwSumLatest(f){const T=[...Array(7)].map(()=>[0,0,0,0]);for(const k in FWL.d){if(!f(k))continue;FWL.d[k].forEach((x,i)=>{if(x)for(let j=0;j<4;j++)T[i][j]+=x[j];});}return T;}
+function fwSumHist(snap,o,f,scope){const h=FW[snap];if(!h)return null;const t=[0,0,0,0];
+  if(scope!=="pasar"&&f===null){const x=(h.g[scope]||{})[o];return x||null;}
+  const WR={};for(const k in VD.v){const m=VD.v[k];if(m.s==="ayo")WR[m.w]=m.r;}
+  for(const w in h.w){if(f&&!f(w,WR[w]))continue;const x=h.w[w][o];if(x)for(let j=0;j<4;j++)t[j]+=x[j];}return t[0]?t:null;}
+function vdSum(d,f){const day=VD.d[d];if(!day)return null;const t=[0,0,0,0];for(const k in day){if(!f(k))continue;for(let j=0;j<4;j++)t[j]+=day[k][j];}return t[0]?t:null;}
+function renderFwd(){
+  const box=$("#fwinsight");
+  if(!window.Chart)return;
+  if(!FWL){loadFW();if(fwTry&&FW){$("#fwnote").innerHTML="Data booking ke depan mulai terkumpul dari run pagi berikutnya.";}return;}
+  if(!VD){loadVD();return;}
+  chartStyle();chFw&&chFw.destroy();
+  const snap=FWL.date,days=[1,2,3,4,5,6,7].map(o=>addDay(snap,o)),K=fwKeys(fwScope),M=fwM,ML=M==="p"?"prime 17–21":"semua jam";
+  const main=fwSumLatest(K.main),cmp=K.cmp?fwSumLatest(K.cmp):null;
+  const prev=addDay(snap,-7),hasPrev=!!FW[prev];
+  // filter riwayat (per wilayah detail): pasar -> wilayah besar; GOAT -> venue itu sendiri (g) & wilayahnya
+  const hf=fwScope==="pasar"?((w,r)=>fReg==="semua"||r===fReg):null, hcmp=K.cmp?((w)=>w===K.w):null;
+  const pace=days.map((d,i)=>hasPrev?fwPct(fwSumHist(prev,String(i+1),hf,fwScope),M):null);
+  const fin=days.map(d=>fwPct(vdSum(addDay(d,-7),K.main),M));
+  const nm=fwScope==="pasar"?(fReg==="semua"?"Pasar AYO":"Pasar AYO "+GMAP[fReg]):GNM[fwScope];
+  const ds=[{type:"bar",label:nm+" · sudah terisi",data:main.map(x=>fwPct(x,M)),backgroundColor:days.map(d=>isWE(d)?"#D99A1E":"#825D87"),borderRadius:6,order:3}];
+  if(cmp)ds.push({type:"bar",label:"Venue AYO lain di "+K.w,data:cmp.map(x=>fwPct(x,M)),backgroundColor:"#d9d9de",borderRadius:6,order:4});
+  if(pace.some(v=>v!=null))ds.push({type:"line",label:"Minggu lalu di titik yang sama",data:pace,borderColor:"#3D6FB6",borderDash:[5,4],borderWidth:2,pointRadius:3,tension:.3,order:1});
+  if(fin.some(v=>v!=null))ds.push({type:"line",label:"Minggu lalu akhirnya (pagi hari-H)",data:fin,borderColor:"#a1a1a6",borderWidth:2,pointRadius:3,pointStyle:"rectRot",showLine:false,order:2});
+  chFw=new Chart($("#fwd"),{data:{labels:days.map(d=>[HARI[new Date(d+"T00:00:00").getDay()].slice(0,3),fd(d)]),datasets:ds},
+    options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+      plugins:{tooltip:{callbacks:{title:it=>dayLbl(days[it[0].dataIndex])+" · H+"+(it[0].dataIndex+1),label:c=>" "+c.dataset.label+": "+(c.raw==null?"–":c.raw+"%")}}},
+      scales:{y:{beginAtZero:true,suggestedMax:50,ticks:{callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false}},x:{grid:{display:false},ticks:{autoSkip:false,maxRotation:0}}}}});
+  // ---- insight ----
+  const avg=T=>{let s=0,b=0;T.forEach(x=>{s+=M==="p"?x[2]:x[0];b+=M==="p"?x[3]:x[1];});return s?Math.round(b/s*100):null;};
+  const pts=[],mA=avg(main);
+  $("#fwnote").innerHTML=`Dicek pagi <b>${fd(snap)}</b>: berapa persen slot <b>${ML}</b> untuk 7 hari ke depan yang <b>sudah dipesan</b>. Batang kuning = akhir pekan. Garis biru = minggu lalu di jarak hari yang sama (lebih tinggi = minggu lalu lebih cepat laku); belah ketupat abu-abu = hari yang sama minggu lalu akhirnya terisi berapa di pagi hari-H. Cuma AYO (Courtside membatasi akses).`;
+  if(fwScope==="pasar"){
+    const hi=main.map((x,i)=>[i,fwPct(x,M)]).filter(v=>v[1]!=null).sort((a,b)=>b[1]-a[1]);
+    pts.push(`${nm}: rata-rata ${ML} 7 hari ke depan <b>sudah terisi ${mA}%</b>. Paling penuh <b>${dayLbl(days[hi[0][0]])}</b> (${hi[0][1]}%), paling sepi ${dayLbl(days[hi[hi.length-1][0]])} (${hi[hi.length-1][1]}%).`);
+    // venue paling laku dipesan duluan
+    const top=Object.keys(FWL.d).filter(K.main).map(k=>{let s=0,b=0;FWL.d[k].forEach(x=>{if(x){s+=M==="p"?x[2]:x[0];b+=M==="p"?x[3]:x[1];}});return [k,s,b];}).filter(v=>v[1]>=20).map(v=>[v[0],Math.round(v[2]/v[1]*100)]).sort((a,b)=>b[1]-a[1]).slice(0,5);
+    if(top.length)pts.push(`Paling banyak dipesan duluan: ${top.map(([k,v])=>`${KG[k]?'<b>★ ':''}${esc(VD.v[k].n)}${KG[k]?'</b>':''} ${v}%`).join(" · ")}. <span style="color:var(--soft)">(Angka 100% bisa juga berarti slotnya ditutup venue, bukan dipesan.)</span>`);
+  }else{
+    const cA=avg(cmp),all=Object.keys(FWL.d).filter(k=>k===fwScope||K.cmp(k)).map(k=>{let s=0,b=0;FWL.d[k].forEach(x=>{if(x){s+=M==="p"?x[2]:x[0];b+=M==="p"?x[3]:x[1];}});return [k,s?b/s*100:0];}).sort((a,b)=>b[1]-a[1]);
+    const rk=all.findIndex(v=>v[0]===fwScope)+1,d=mA!=null&&cA!=null?mA-cA:null;
+    pts.push(`<b>${nm}</b>: ${ML} 7 hari ke depan sudah terisi <b>${mA??"–"}%</b> vs venue lain di ${esc(K.w)} ${cA??"–"}%${d==null?"":` → <span class="${d>=0?'up':'down'}">${d>=0?"unggul":"tertinggal"} ${Math.abs(d)} poin</span>`}. Peringkat pemesanan duluan: <b>#${rk} dari ${all.length}</b> venue.`);
+    const z=main.map((x,i)=>[i,fwPct(x,M)]).filter(v=>v[1]===0);
+    if(z.length)pts.push(`Belum ada pesanan ${ML} sama sekali untuk: ${z.map(v=>dayLbl(days[v[0]])).join(", ")}.`);
+  }
+  if(hasPrev){const pv=pace.filter(v=>v!=null),cur=main.map(x=>fwPct(x,M)).filter((v,i)=>pace[i]!=null);
+    if(pv.length){const a=Math.round(cur.reduce((p,q)=>p+q,0)/cur.length),b=Math.round(pv.reduce((p,q)=>p+q,0)/pv.length),d=a-b;
+      pts.push(`Dibanding minggu lalu di titik yang sama: ${a}% vs ${b}% → pemesanan <span class="${d>=0?'up':'down'}">${d>0?"lebih cepat":d<0?"lebih lambat":"sama"}${d?" "+Math.abs(d)+" poin":""}</span>.`);}}
+  else pts.push(`Perbandingan dengan minggu lalu (lebih cepat/lambat laku) muncul otomatis setelah data terkumpul 7 hari (mulai ${fd(addDay(snap,7))}).`);
+  const gap=days.map((d,i)=>fin[i]!=null&&main[i]?fin[i]-fwPct(main[i],M):null).filter(v=>v!=null);
+  if(gap.length){const g=Math.round(gap.reduce((p,q)=>p+q,0)/gap.length);pts.push(`Minggu lalu, hari-hari yang sama akhirnya terisi rata-rata <b>${g>0?"+"+g:g} poin</b> dari posisi sekarang sampai pagi hari-H — itu kira-kira pesanan yang masih akan masuk (sebagian besar orang pesan mepet).`);}
+  box.style.display="";box.innerHTML=`<div class="kh">Booking ke depan · ${fwScope==="pasar"?SRC_LBL.ayo+" · "+GMAP[fReg]:nm} · ${ML}</div><ul>${pts.map(x=>`<li>${x}</li>`).join("")}</ul>`;
+}
+
 function renderStamp(){
   $("#s-update").textContent=D.updated||"—";
   // berikutnya: 05.00 (pagi) atau 15.30 (sore) WIB
@@ -1044,6 +1122,8 @@ function renderAll(){
 $("#f-src").addEventListener("click",e=>{if(e.target.dataset.v){fSrc=e.target.dataset.v;$$("#f-src button").forEach(b=>b.classList.toggle("on",b===e.target));renderKPI();renderRekap();renderTable();renderCharts();renderQuick();renderHarga();}});
 $("#f-reg").addEventListener("click",e=>{if(e.target.dataset.v){fReg=e.target.dataset.v;$$("#f-reg button").forEach(b=>b.classList.toggle("on",b===e.target));renderKPI();renderTable();renderCharts();renderQuick();renderHarga();}});
 $("#g-sel").addEventListener("click",e=>{if(e.target.dataset.v){gSel=e.target.dataset.v;$$("#g-sel button").forEach(b=>b.classList.toggle("on",b===e.target));renderGoatTrend();}});
+$("#fw-scope").addEventListener("click",e=>{if(e.target.dataset.v){fwScope=e.target.dataset.v;$$("#fw-scope button").forEach(b=>b.classList.toggle("on",b===e.target));renderFwd();}});
+$("#fw-m").addEventListener("click",e=>{if(e.target.dataset.v){fwM=e.target.dataset.v;$$("#fw-m button").forEach(b=>b.classList.toggle("on",b===e.target));renderFwd();}});
 $("#g-mode").addEventListener("click",e=>{if(e.target.dataset.v){gMode=e.target.dataset.v;$$("#g-mode button").forEach(b=>b.classList.toggle("on",b===e.target));renderGoatTrend();}});
 $("#p-sel").addEventListener("click",e=>{if(e.target.dataset.p){pSel=e.target.dataset.p;$$("#p-sel button").forEach(b=>b.classList.toggle("on",b===e.target));
   const dp=$("#p-date"); dp.style.display=pSel==="date"?"block":"none"; if(pSel==="date"&&!dp.value)dp.value=D.date;

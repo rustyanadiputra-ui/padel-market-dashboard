@@ -393,6 +393,45 @@ def compute_status(hist):
 VD_PATH = DATA / "venue_days.json"
 JD_PATH = DATA / "jam_days.json"   # okupansi PER JAM tiap hari (mulai 23 Des 2026), dipakai grafik jam ramai hari kerja vs akhir pekan
 GOAT_KEYS = ("a3255", "a859", "a2513")
+FW_PATH = DATA / "forward.json"          # booking ke depan: ringkasan per snapshot (per wilayah + GOAT), mulai 23 Des 2026
+FWL_PATH = DATA / "forward_latest.json"  # booking ke depan per venue, snapshot terakhir saja
+FW_DAYS = 7
+
+def scrape_forward(date, master):
+    """Snapshot pagi: seberapa penuh H+1..H+7 SUDAH terisi saat ini (AYO saja; Courtside nge-rate-limit).
+    Hasil: {vid: {offset: [slot, terisi, slot_prime, prime_terisi]}}."""
+    base = datetime.date.fromisoformat(date)
+    ids = [int(v) for v in master if bucket(master[v][1])]
+    jobs = [(vid, d) for d in range(1, FW_DAYS + 1) for vid in ids]
+    out, fail = {}, 0
+    t0 = time.time()
+    with cf.ThreadPoolExecutor(WORKERS) as ex:
+        for (vid, d), r in zip(jobs, ex.map(lambda j: ayo_one(j[0], (base + datetime.timedelta(days=j[1])).isoformat()), jobs)):
+            if r is None:
+                fail += 1; continue
+            if r["slots"] > 0:
+                out.setdefault(vid, {})[d] = [r["slots"], r["booked"], r["prime_slots"], r["prime_booked"]]
+    print("  Booking ke depan: %d venue, %d/%d panggilan gagal, %.0f detik" % (len(out), fail, len(jobs), time.time() - t0))
+    if fail > len(jobs) * 0.3:
+        raise RuntimeError("terlalu banyak gagal (%d)" % fail)
+    return out
+
+def fw_record(date, fwd, master):
+    """Simpan ringkasan (riwayat, per wilayah detail + GOAT) dan data per venue (snapshot terakhir)."""
+    w, g, lat = {}, {}, {}
+    for vid, offs in fwd.items():
+        wil = master[str(vid)][1]; key = "a%d" % int(vid)
+        lat[key] = [offs.get(o) for o in range(1, FW_DAYS + 1)]
+        for o, x in offs.items():
+            for dst in ([w.setdefault(wil, {})] + ([g.setdefault(key, {})] if key in GOAT_KEYS else [])):
+                e = dst.setdefault(str(o), [0, 0, 0, 0])
+                for i in range(4): e[i] += x[i]
+    fw = load_json(FW_PATH, {})
+    fw[date] = {"w": w, "g": g}
+    fw = {d: fw[d] for d in sorted(fw)[-400:]}
+    FW_PATH.write_text("{\n" + ",\n".join(json.dumps(d) + ":" + json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+                                          for d, x in sorted(fw.items())) + "}\n", encoding="utf-8")
+    FWL_PATH.write_text(json.dumps({"date": date, "d": lat}, separators=(",", ":")), encoding="utf-8")
 
 def jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite):
     """Simpan total slot & terisi per jam (6..23) per sumber x wilayah, plus per venue GOAT.
@@ -695,6 +734,12 @@ def build_data(date):
         jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite=not late)
     except Exception as e:
         print("jam_days gagal disimpan:", e)
+    # booking 7 hari ke depan: cuma di run pagi yang sah (bukan run telat), dan kalau AYO hari ini berhasil
+    if ayo_raw and not late and "--tanpa-depan" not in sys.argv:
+        try:
+            fw_record(date, scrape_forward(date, master), master)
+        except Exception as e:
+            print("Booking ke depan gagal:", e)
     rk, pv = rekap(vd)
     daily = daily_vd(vd)
 

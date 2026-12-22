@@ -227,7 +227,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="note" style="margin:-2px 0 8px">Rata-rata sejak mulai riset, ikut tombol platform &amp; jenis hari. Prime = jam 17–21.</div>
   <div class="scroll"><table id="rekap"><thead><tr>
     <th>Kota</th><th class="num">Venue aktif</th><th class="num">Lapangan</th><th class="num">Harga prime umum</th>
-    <th class="num">Okupansi prime</th><th class="num">Okupansi semua jam</th><th class="num hide-m">Di luar prime</th><th class="num hide-m">Hari kerja data</th>
+    <th class="num">Okupansi prime</th><th class="num">Okupansi semua jam</th><th class="num hide-m">Di luar prime</th><th class="num hide-m">Hari data</th>
   </tr></thead><tbody></tbody></table></div>
 
   <h2>GOAT vs pasar</h2>
@@ -896,6 +896,7 @@ function renderQuick(){
   const b=t=>`<b>${t}</b>`,dl=(a,c)=>{if(a==null||c==null)return "";const d=a-c;return ` <span class="${d>0?'up':d<0?'down':''}">(${d>0?"+":""}${d} poin)</span>`;};
   const scope=`${SRC_LBL[fSrc]} · ${GMAP[fReg]}`,pts=[];
   const mN=occ(L5,k=>inFilt(k)&&panel(k)),mP=occ(P5,k=>inFilt(k)&&panel(k));
+  if(mN==null||mP==null)pts.push(`<b>Pasar minggu ini:</b> belum cukup data untuk ${GMAP[fReg]} (venue di sini baru tercatat sejak Courtside masuk 16/12).`);else
   pts.push(`<b>Pasar minggu ini:</b> okupansi prime 5 hari kerja terakhir (${rangeTxt(L5[0],L5[L5.length-1])}) ${b(mN+"%")} vs 5 hari kerja sebelumnya ${mP}%${dl(mN,mP)}.`);
   const we=days.slice(-7).filter(isWE),weO=occ(we,inFilt),wkO=occ(days.slice(-7).filter(d=>!isWE(d)),inFilt);
   if(we.length&&weO!=null)pts.push(`<b>Akhir pekan vs hari kerja</b> (7 hari terakhir): prime akhir pekan ${b(weO+"%")} vs hari kerja ${wkO}%. Jam ramai akhir pekan kemungkinan beda — cek bagian Okupansi per jam.`);
@@ -914,7 +915,7 @@ function renderQuick(){
   if(bm&&bp){const ch=Math.round((bm-bp)/bp*100);pts.push(`<b>Permintaan:</b> slot prime terisi per hari kerja bulan ini ${ch>0?"naik":"turun"} ${b(Math.abs(ch)+"%")} dibanding bulan lalu (venue yang sama, ${Math.round(bm)} vs ${Math.round(bp)} slot/hari)${ch<=-5?" — pasar sedang melambat, wajar kalau okupansi GOAT ikut turun.":ch>=5?" — pasar sedang tumbuh.":"."}`);}
   if(FWL){const f=k=>VD.v[k]&&VD.v[k].s==="ayo"&&(fReg==="semua"||VD.v[k].r===fReg),T=fwSumLatest(f),ps=T.reduce((a,x)=>a+x[2],0),pb=T.reduce((a,x)=>a+x[3],0);
     const gx=Object.keys(GNM).filter(k=>FWL.d[k]).map(k=>{let s=0,b=0;FWL.d[k].forEach(x=>{if(x){s+=x[2];b+=x[3];}});return `${GNM[k]} ${s?Math.round(b/s*100):0}%`;});
-    pts.push(`<b>Booking ke depan</b> (dicek ${fd(FWL.date)}): prime 7 hari ke depan sudah terisi ${b((ps?Math.round(pb/ps*100):0)+"%")} di pasar AYO; GOAT: ${gx.join(" · ")}.`);}
+    if(ps)pts.push(`<b>Booking ke depan</b> (dicek ${fd(FWL.date)}): prime 7 hari ke depan sudah terisi ${b((ps?Math.round(pb/ps*100):0)+"%")} di pasar AYO; GOAT: ${gx.join(" · ")}.`);}
   else loadFW();
   const pc=priceChanges().list,up=pc.filter(x=>x.ch>0).length;
   pts.push(`<b>Harga:</b> ${pc.length?`${pc.length} venue ubah harga prime ≥10% dalam 2 minggu terakhir (${up} naik, ${pc.length-up} turun) — detail di bagian Perubahan harga.`:"tidak ada venue yang ubah harga prime ≥10% dalam 2 minggu terakhir."}`);
@@ -1077,6 +1078,7 @@ function renderFwd(){
   chartStyle();chFw&&chFw.destroy();
   const snap=FWL.date,days=[1,2,3,4,5,6,7].map(o=>addDay(snap,o)),K=fwKeys(fwScope),M=fwM,ML=M==="p"?"prime 17–21":"semua jam";
   const main=fwSumLatest(K.main),cmp=K.cmp?fwSumLatest(K.cmp):null;
+  if(!main.some(x=>x[0])){$("#fwnote").innerHTML=`Belum ada venue AYO di ${GMAP[fReg]} — booking ke depan cuma tersedia dari AYO.`;box.style.display="none";return;}
   const prev=addDay(snap,-7),hasPrev=!!FW[prev];
   // filter riwayat (per wilayah detail): pasar -> wilayah besar; GOAT -> venue itu sendiri (g) & wilayahnya
   const hf=fwScope==="pasar"?((w,r)=>fReg==="semua"||r===fReg):null, hcmp=K.cmp?((w)=>w===K.w):null;

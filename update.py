@@ -767,7 +767,7 @@ def build_data(date):
     return {
         "updated": "%d %s %d, %02d.%02d WIB" % (now.day, BULAN[now.month], now.year, now.hour, now.minute),
         "date": date,
-        "cron_wib": "06.45",
+        "cron_wib": "05.00",
         "src_status": src_status,
         "kpi": kpi, "per_region": per_region, "rank": rank, "rekap": rk,
         "goat": goat, "trend": trend, "perubahan": perubahan, "goat_trend": goat_trend,
@@ -867,7 +867,12 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     date = args[0] if args else datetime.datetime.now(WIB).date().isoformat()
     now = datetime.datetime.now(WIB)
-    if "--sore" in sys.argv or (not args and now.hour >= 12):
+    auto = not args and "--paksa" not in sys.argv
+    # run cadangan pagi (06.17): kalau data pagi hari ini sudah ada, nggak usah scrape ulang
+    if auto and 6 <= now.hour < 12 and date in load_json(VD_PATH, {"d": {}})["d"]:
+        print("Data pagi %s sudah ada -> run cadangan dilewati." % date)
+        return
+    if "--sore" in sys.argv or (auto and now.hour >= 12):
         print("Update sore", date, "...")
         res = build_sore(date)
         if res is not None:

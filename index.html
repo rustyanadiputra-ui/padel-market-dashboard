@@ -17,13 +17,14 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--text);
+body{margin:0;color:var(--text);background:radial-gradient(900px 420px at 12% -120px,rgba(130,93,135,.20),transparent 70%),radial-gradient(700px 360px at 95% -80px,rgba(207,170,188,.25),transparent 70%),var(--bg) no-repeat;background-color:var(--bg);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",Inter,"Segoe UI",Roboto,system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;line-height:1.47;font-size:15px}
 .wrap{max-width:1080px;margin:0 auto;padding:28px 22px 80px}
 a{color:var(--violet);text-decoration:none}
 h1{font-size:40px;line-height:1.08;margin:0;letter-spacing:-.03em;font-weight:700}
 h2{font-size:26px;margin:56px 0 6px;letter-spacing:-.022em;font-weight:700;line-height:1.15}
+h2:before{content:"";display:block;width:28px;height:4px;border-radius:4px;background:linear-gradient(90deg,var(--violet),#CFAABC);margin-bottom:12px}
 h2 .pill{font-size:13px;font-weight:500;letter-spacing:0;color:var(--soft);margin-left:6px}
 .sub{color:var(--muted);font-size:17px;margin:8px 0 0;line-height:1.4;max-width:640px}
 .hdr{display:flex;flex-direction:column;align-items:flex-start;gap:18px;margin:6px 0 4px}
@@ -43,9 +44,11 @@ h2 .pill{font-size:13px;font-weight:500;letter-spacing:0;color:var(--soft);margi
 .seg button{background:none;border:none;color:var(--text);font:inherit;font-size:13px;font-weight:500;
   padding:6px 13px;border-radius:8px;cursor:pointer;white-space:nowrap;transition:background .15s}
 .seg button:hover{background:rgba(255,255,255,.6)}
-.seg button.on{background:#fff;color:var(--violet);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.seg button.on{background:var(--violet);color:#fff;font-weight:600;box-shadow:0 2px 8px rgba(130,93,135,.35)}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:16px}
-.kpi{background:var(--card);border-radius:20px;padding:20px 20px 18px;box-shadow:var(--shadow)}
+.kpi{background:var(--card);border-radius:20px;padding:20px 20px 18px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+#kpis .kpi:nth-child(2){background:linear-gradient(150deg,#825D87,#6E4C78);color:#fff}
+#kpis .kpi:nth-child(2) .l{color:#fff}#kpis .kpi:nth-child(2) .s{color:rgba(255,255,255,.75)}
 .kpi .n{font-size:40px;font-weight:700;letter-spacing:-.035em;line-height:1.05;font-variant-numeric:tabular-nums}
 .kpi .l{font-size:14px;color:var(--text);font-weight:600;margin-top:8px}
 .kpi .s{font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.4}
@@ -64,11 +67,14 @@ h2 .pill{font-size:13px;font-weight:500;letter-spacing:0;color:var(--soft);margi
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
 tbody tr:last-child td{border-bottom:none}
-th{font-size:11.5px;color:var(--soft);text-transform:uppercase;letter-spacing:.05em;font-weight:600;
+th{font-size:11.5px;color:var(--violet);text-transform:uppercase;letter-spacing:.05em;font-weight:600;
   position:sticky;top:0;background:var(--card)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 tbody tr:hover td{background:#fafafc}
 tr.goat td{background:var(--tint)}
+.nomor{color:var(--soft);font-size:12px;width:1%;padding-right:2px!important;vertical-align:top}
+.only-m{display:none}
+.vsub{font-size:12px;color:var(--muted);margin-top:2px}
 .tag{font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600}
 .t-ayo{color:#1f6f82;background:#e3f2f6}
 .t-courtside{color:var(--grape);background:var(--tint)}
@@ -94,7 +100,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
 .col3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:12px}
 .inp{background:#fff;color:var(--text);border:1px solid #d2d2d7;border-radius:10px;padding:8px 12px;font:inherit;font-size:14px}
 .inp:focus{outline:none;border-color:var(--violet);box-shadow:0 0 0 3px rgba(130,93,135,.18)}
-.foot{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;color:var(--soft);font-size:12px}
+.foot{margin-top:56px;padding-top:20px;border-top:2px solid #e9dfea;display:flex;align-items:center;gap:10px;color:var(--soft);font-size:12px}
 .foot img{height:24px;margin:6px 6px 6px 0}
 @media(max-width:720px){
   .wrap{padding:20px 16px 60px}
@@ -108,10 +114,11 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   .goatgrid{grid-template-columns:1fr}
   .col3{grid-template-columns:1fr}
   .hide-m{display:none}
+  .only-m{display:block}
   #kpinote span{white-space:normal!important}
   .filters::-webkit-scrollbar{display:none}
   .brand img{height:48px;margin:8px 0}
-  #vtable td:first-child,#rekap td:first-child{white-space:normal;min-width:118px}
+  #vtable td:nth-child(2),#rekap td:first-child{white-space:normal;min-width:130px}
   #vtable th,#vtable td,#rekap th,#rekap td{padding:10px 8px}
 }
 </style>
@@ -228,7 +235,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="scroll">
     <table id="vtable">
       <thead><tr>
-        <th>Venue</th><th class="hide-m">Wilayah</th><th class="hide-m">Sumber</th>
+        <th class="num nomor">#</th><th>Venue</th><th class="hide-m">Wilayah</th><th class="hide-m">Sumber</th>
         <th class="num">Lap</th><th class="num">Prime</th><th class="num">Semua jam</th>
         <th class="num hide-m" id="vth-x">Hari data</th><th class="num">Harga prime</th>
       </tr></thead>
@@ -454,16 +461,34 @@ function renderTable(){
   if(vQuery)rows=rows.filter(x=>x.name.toLowerCase().includes(vQuery));
   rows.sort((a,b)=>a.region.localeCompare(b.region)||((b.p??-1)-(a.p??-1)));
   $("#vcount").textContent="("+rows.length+" venue)";
-  $("#vtable tbody").innerHTML=rows.map(x=>`<tr class="${x.goat?'goat':''}">
-    <td>${x.goat?'<span class="gstar">★ </span>':''}${x.name}</td><td class="hide-m">${x.region}</td>
+  $("#vtable tbody").innerHTML=rows.map((x,i)=>`<tr class="${x.goat?'goat':''}">
+    <td class="num nomor">${i+1}</td>
+    <td>${x.goat?'<span class="gstar">★ </span>':''}${x.name}<span class="only-m vsub">${x.region}${x.src==='both'?' · 2 sumber':' · '+(x.src==='ayo'?'AYO':'Courtside')}</span></td><td class="hide-m">${x.region}</td>
     <td class="hide-m"><span class="tag t-${x.src}">${x.src==='both'?'2 sumber':x.src}</span></td>
     <td class="num">${x.courts||'–'}</td><td class="num"><b>${pctN(x.p)}</b></td><td class="num">${pctN(x.o)}</td>
     <td class="num hide-m">${x.x==null?'–':(typeof x.x==="number"&&$("#vth-x").textContent.startsWith("Hari")?x.x:pctN(x.x))}</td><td class="num">${fmtRb(x.harga)}</td></tr>`).join("");
 }
 
 let chT,chTier,chGoat,chJam,chWk,chUk,gSel="Cibis";
+function chartStyle(){
+  const C=Chart.defaults, small=window.innerWidth<720;
+  C.font.family='-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",sans-serif';
+  C.font.size=small?10.5:11.5; C.color="#86868b";
+  const L=C.plugins.legend; L.align="start"; L.position="top";
+  L.labels.usePointStyle=true; L.labels.pointStyle="circle"; L.labels.boxWidth=7; L.labels.boxHeight=7; L.labels.padding=16;
+  L.labels.font={size:small?11:12,weight:"500"};
+  if(!window._genL)window._genL=L.labels.generateLabels;
+  L.labels.generateLabels=c=>window._genL(c).map(x=>c.config.type==="line"?{...x,fillStyle:x.strokeStyle,lineWidth:0,lineDash:[]}:{...x,lineWidth:0});
+  const T=C.plugins.tooltip; T.backgroundColor="rgba(29,29,31,.92)"; T.padding=10; T.cornerRadius=10;
+  T.titleFont={weight:"600"}; T.boxPadding=4; T.usePointStyle=true; T.displayColors=true;
+  C.scale.ticks.maxRotation=0; C.scale.ticks.minRotation=0; C.scale.ticks.padding=6;
+  C.elements.line.borderWidth=2.25; C.elements.point.radius=0; C.elements.point.hoverRadius=4; C.elements.point.hitRadius=8;
+  C.elements.bar.borderRadius=6; C.datasets.bar.maxBarThickness=34;
+  C.layout.padding={top:2};
+}
 function renderCharts(){
   if(!window.Chart)return;
+  chartStyle();
   const tr=D.trend||[];
   const g={color:"#86868b",font:{size:11,family:"-apple-system,BlinkMacSystemFont,Inter,Segoe UI,sans-serif"}};
   if(tr.length){
@@ -484,10 +509,10 @@ function renderCharts(){
   chTier&&chTier.destroy();
   if(ti.length){
     chTier=new Chart($("#tiers"),{type:"bar",
-      data:{labels:ti.map(x=>x.tier),datasets:[{data:ti.map(x=>x.occ_prime),backgroundColor:"#825D87",borderRadius:6}]},
+      data:{labels:ti.map(x=>window.innerWidth<720&&x.tier.includes("–")?[x.tier.split("–")[0]+"–",x.tier.split("–")[1]]:x.tier),datasets:[{data:ti.map(x=>x.occ_prime),backgroundColor:"#825D87",borderRadius:6}]},
       options:{maintainAspectRatio:false,plugins:{legend:{display:false},
         tooltip:{callbacks:{label:c=>c.parsed.y+"% prime · "+ti[c.dataIndex].venue+" venue, "+ti[c.dataIndex].lapangan+" lapangan"}}},
-        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:g,grid:{display:false}}}}});
+        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:{...g,autoSkip:false},grid:{display:false}}}}});
   }
   const jm=D.jam||[];
   if(jm.length){
@@ -495,7 +520,7 @@ function renderCharts(){
     chJam=new Chart($("#jam"),{type:"line",
       data:{labels:jm.map(x=>x.jam+":00"),datasets:[{data:jm.map(x=>x.occ),borderColor:"#825D87",
         backgroundColor:"rgba(130,93,135,.10)",fill:true,tension:.35,
-        pointBackgroundColor:jm.map(x=>x.jam>=17&&x.jam<=21?"#D99A1E":"#c7c7cc")}]},
+        pointRadius:jm.map(x=>x.jam>=17&&x.jam<=21?3.5:0),pointBackgroundColor:"#825D87",pointBorderWidth:0}]},
       options:{maintainAspectRatio:false,plugins:{legend:{display:false},
         tooltip:{callbacks:{label:c=>c.parsed.y+"% terisi"}}},
         elements:{point:{radius:2,hitRadius:8},line:{borderWidth:2}},
@@ -510,7 +535,7 @@ function renderCharts(){
         {label:"Semua jam",data:wd.map(x=>x.occ),backgroundColor:wd.map(x=>x.hari==="Sabtu"||x.hari==="Minggu"?"#e3d3e5":"#C8A2C8"),borderRadius:5}]},
       options:{maintainAspectRatio:false,plugins:{legend:{labels:g},
         tooltip:{callbacks:{label:c=>c.dataset.label+": "+c.parsed.y+"% ("+wd[c.dataIndex].n+" hari)"}}},
-        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:g,grid:{display:false}}}}});
+        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:{...g,autoSkip:false},grid:{display:false}}}}});
   }
   const uk=RR.ukuran||[];
   chUk&&chUk.destroy();
@@ -520,11 +545,12 @@ function renderCharts(){
         backgroundColor:"#C8A2C8",borderRadius:6}]},
       options:{maintainAspectRatio:false,plugins:{legend:{display:false},
         tooltip:{callbacks:{label:c=>c.parsed.y+"% prime · "+(uk[c.dataIndex].venue)+" venue"}}},
-        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:g,grid:{display:false}}}}});
+        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:{...g,autoSkip:false},grid:{display:false}}}}});
   }
 }
 
 function renderGoatTrend(){
+  if(window.Chart)chartStyle();
   if(!window.Chart)return;
   const gt=D.goat_trend; if(!gt||!gt.venues)return;
   const v=gt.venues[gSel]; if(!v)return;

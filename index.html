@@ -232,7 +232,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="chartbox"><canvas id="goattrend"></canvas></div>
 
   <h2>Pantau kompetitor <span class="pill">lo yang pilih</span></h2>
-  <div class="note" style="margin:-2px 0 8px">Pilih venue GOAT, lalu tambah kompetitor yang mau dipantau: ketik nama venue dari AYO atau Courtside (maks. 8). Angka = <b>rata-rata hari kerja (Sen–Jum)</b>, ditimbang per slot; <b>prime</b> = jam 17–21. Daftar tersimpan otomatis di browser ini. Pakai <b>Salin link</b> buat buka di HP atau bagi ke tim.</div>
+  <div class="note" style="margin:-2px 0 8px">Pilih venue GOAT, lalu tambah kompetitor yang mau dipantau: ketik nama venue dari AYO atau Courtside (maks. 8). Angka = <b>rata-rata hari kerja (Sen–Jum)</b>, ditimbang per slot; <b>prime</b> = jam 17–21. Daftar ini sementara, hilang kalau halaman di-refresh.</div>
   <div class="krow">
     <div class="seg" id="k-goat"><button data-v="a3255" class="on">Cibis</button><button data-v="a859">Bintaro</button><button data-v="a2513">Bandung</button></div>
     <div class="seg" id="k-per"><button data-v="7">7 hari</button><button data-v="30" class="on">30 hari</button><button data-v="all">Sejak mulai</button></div>
@@ -240,7 +240,6 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="krow">
     <div class="kadd"><input type="search" id="k-q" class="inp" autocomplete="off" placeholder="+ Tambah kompetitor: ketik nama venue…"><div class="kres" id="k-res"></div></div>
     <button class="kbtn" id="k-sug" title="Isi 5 venue di wilayah yang sama dengan harga prime paling mirip">Saran otomatis</button>
-    <button class="kbtn" id="k-share">Salin link</button>
     <span class="kmsg" id="k-msg"></span>
   </div>
   <div class="chips" id="k-chips"></div>
@@ -629,11 +628,7 @@ const KG={a3255:"Cibis",a859:"Bintaro",a2513:"Bandung"}, KMAX=8;
 const KCOL=["#2E8FA6","#D99A1E","#4F9D69","#D0605E","#3D6FB6","#B48EB7","#8C6D3F","#6E6E73"];
 let kGoat="a3255", kPer="30", kList={}, chK=null, kSel=-1;
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function kLoad(){try{kList=JSON.parse(localStorage.getItem("goat_kompetitor")||"{}")||{};}catch(e){kList={};}
-  const h=location.hash.match(/komp=([^&]*)/);
-  if(h){const imp={};decodeURIComponent(h[1]).split("|").forEach(p=>{const [g,ks]=p.split(":");if(KG[g])imp[g]=(ks||"").split(".").filter(Boolean).slice(0,KMAX);});
-    kList=imp;kSave();history.replaceState(null,"",location.pathname+location.search);setTimeout(()=>kMsg("Daftar kompetitor dari link dimuat ✓"),300);}}
-function kSave(){try{localStorage.setItem("goat_kompetitor",JSON.stringify(kList));}catch(e){}}
+function kSave(){}
 function kMsg(t){const m=$("#k-msg");m.textContent=t;clearTimeout(kMsg._t);kMsg._t=setTimeout(()=>m.textContent="",3500);}
 const kCur=()=>(kList[kGoat]||(kList[kGoat]=[]));
 const isWk=d=>{const g=new Date(d+"T00:00:00").getDay();return g>=1&&g<=5;};
@@ -693,11 +688,7 @@ function kSuggest(){if(!VD)return;const all=Object.keys(VD.d).sort(),cur=all.sli
   const add=c.slice(0,Math.max(0,Math.min(5,KMAX-L.length))).map(x=>x.k);
   if(!add.length)return kMsg(L.length>=KMAX?"Daftar sudah penuh":"Nggak ada saran baru");
   L.push(...add);kSave();renderKomp();kMsg(add.length+" venue sewilayah dengan harga mirip ditambah");}
-function kShare(){const enc=Object.keys(KG).filter(g=>(kList[g]||[]).length).map(g=>g+":"+kList[g].join(".")).join("|");
-  if(!enc)return kMsg("Daftar masih kosong");
-  const url=location.origin+location.pathname+"#komp="+encodeURIComponent(enc);
-  (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>kMsg("Link disalin ✓ — buka di HP/kirim ke tim"),()=>window.prompt("Salin link ini:",url));}
-function kInit(){kLoad();
+function kInit(){
   $("#k-goat").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;kGoat=v;$$("#k-goat button").forEach(b=>b.classList.toggle("on",b===e.target));$("#k-q").value="";$("#k-res").style.display="none";renderKomp();});
   $("#k-per").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;kPer=v;$$("#k-per button").forEach(b=>b.classList.toggle("on",b===e.target));renderKomp();});
   $("#k-q").addEventListener("input",kSearch);$("#k-q").addEventListener("focus",kSearch);
@@ -708,7 +699,7 @@ function kInit(){kLoad();
   $("#k-res").addEventListener("mousedown",e=>{const d=e.target.closest("div[data-k]");if(!d)return;e.preventDefault();kAdd(d.dataset.k);$("#k-q").value="";$("#k-res").style.display="none";});
   document.addEventListener("click",e=>{if(!e.target.closest(".kadd"))$("#k-res").style.display="none";});
   $("#k-chips").addEventListener("click",e=>{const k=e.target.dataset.k;if(!k)return;kList[kGoat]=kCur().filter(x=>x!==k);kSave();renderKomp();});
-  $("#k-sug").addEventListener("click",kSuggest);$("#k-share").addEventListener("click",kShare);}
+  $("#k-sug").addEventListener("click",kSuggest);}
 
 function renderStamp(){
   $("#s-update").textContent=D.updated||"—";

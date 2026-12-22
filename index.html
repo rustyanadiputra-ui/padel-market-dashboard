@@ -126,6 +126,13 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
 .chip button:hover{background:var(--violet);color:#fff}
 .chip.g{background:var(--tint);border-color:#e3d3e5;padding-right:12px}
 .up{color:#1a8a3a}.down{color:#c0392b}
+.kana{background:var(--card);border-radius:20px;padding:20px 22px;box-shadow:var(--shadow);margin-top:14px;border-left:5px solid var(--violet);color:var(--text)}
+.kana.up{border-left-color:#34a853}.kana.down{border-left-color:#d0605e}
+.kana .kh{font-size:11.5px;font-weight:600;color:var(--violet);text-transform:uppercase;letter-spacing:.05em}
+.kana .kt{font-size:19px;line-height:1.35;margin:6px 0 4px;letter-spacing:-.01em}
+.kana ul{margin:8px 0 0;padding-left:18px}
+.kana li{font-size:14.5px;line-height:1.55;margin:7px 0;color:#3a3a3c}
+.kana .kc{font-size:12px;color:var(--soft);margin-top:14px;line-height:1.5}
 .foot{margin-top:56px;padding-top:20px;border-top:2px solid #e9dfea;display:flex;align-items:center;gap:10px;color:var(--soft);font-size:12px}
 .foot img{height:24px;margin:6px 6px 6px 0}
 @media(max-width:720px){
@@ -243,6 +250,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
     <span class="kmsg" id="k-msg"></span>
   </div>
   <div class="chips" id="k-chips"></div>
+  <div class="kana" id="k-ana" style="display:none"></div>
   <div class="scroll">
     <table id="ktable">
       <thead><tr>
@@ -639,7 +647,7 @@ function kRange(){const all=Object.keys(VD.d).sort(),last=all[all.length-1];
 function kStat(k,dates){let s=0,b=0,ps=0,pb=0,n=0;const hp=[],lap={};
   dates.forEach(d=>{if(!isWk(d))return;const x=VD.d[d][k];if(!x)return;s+=x[0];b+=x[1];ps+=x[2];pb+=x[3];n++;if(x[4])hp.push(x[4]);lap[x[5]]=(lap[x[5]]||0)+1;});
   const L=Object.keys(lap).sort((x,y)=>lap[y]-lap[x])[0];const h=med(hp);
-  return {p:rp(pb,ps),o:rp(b,s),harga:h==null?null:Math.round(h),lap:L?+L:null,n};}
+  return {p:rp(pb,ps),o:rp(b,s),q:rp(b-pb,s-ps),harga:h==null?null:Math.round(h),lap:L?+L:null,n};}
 function kSrc(m){return m.s==="cs"?"Courtside":"AYO";}
 function renderKomp(){
   const tb=$("#ktable tbody");
@@ -660,6 +668,7 @@ function renderKomp(){
     <td class="num hide-m">${x.lap||'–'}</td><td class="num hide-m">${x.n}</td></tr>`).join("")+
     (list.length?"":`<tr><td colspan="9" style="color:var(--muted);padding:18px 14px">Belum ada kompetitor untuk ${KG[kGoat]}. Ketik nama venue di kolom "Tambah kompetitor", atau pencet <b>Saran otomatis</b>.</td></tr>`);
   const per=kPer==="all"?"sejak mulai riset":kPer+" hari terakhir";
+  kAnalisa(rows,wd);
   $("#k-note").innerHTML=`Periode: <b>${per}</b> (${wd.length} hari kerja${wd.length?", "+rangeTxt(wd[0],wd[wd.length-1]):""}). <b>vs GOAT</b> = selisih okupansi prime dengan ${esc(KG[kGoat])}, dalam poin. <b>Tren prime</b> = naik/turun dibanding ${kPer==="all"?"periode sebelumnya (tidak ada untuk “sejak mulai”)":kPer+" hari sebelumnya"}, dalam poin. Hari data = jumlah hari kerja yang tercatat.`;
   if(!window.Chart)return; chartStyle();
   chK&&chK.destroy();
@@ -669,6 +678,57 @@ function renderKomp(){
     options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
       plugins:{tooltip:{itemSort:(a,b)=>(b.raw??-1)-(a.raw??-1),callbacks:{label:c=>" "+c.dataset.label+": "+(c.raw==null?"–":c.raw+"%")}}},
       scales:{y:{beginAtZero:true,max:100,ticks:{callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false}},x:{ticks:{autoSkip:true,maxTicksLimit:8},grid:{display:false}}}}});
+}
+// analisa otomatis dalam bahasa sehari-hari (aturan sederhana, tanpa omzet)
+function kAnalisa(rows,wd){
+  const box=$("#k-ana"),G=rows[0],nm=KG[kGoat];
+  const C=rows.filter(x=>x.i>0&&x.p!=null&&x.n>=3);
+  if(!C.length||G.p==null){box.style.display="none";return;}
+  const R=v=>Math.round(v), md=a=>{const m=med(a.filter(v=>v!=null));return m==null?null:R(m);};
+  const pt=v=>(v>0?"+":"")+v+" poin", b=t=>`<b>${t}</b>`, nmv=x=>esc(x.m.n);
+  const mP=md(C.map(x=>x.p)), gap=G.p-mP, lead=C.slice().sort((a,b)=>b.p-a.p)[0];
+  const all=[G,...C].sort((a,b)=>b.p-a.p), rank=all.indexOf(G)+1;
+  const pts=[], todo=[];
+  // 1. kesimpulan
+  let head, tone;
+  if(gap>=5){head=`${nm} <b>unggul</b> dari kompetitor pilihan di jam prime.`;tone="up";}
+  else if(gap<=-5){head=`${nm} <b>tertinggal</b> dari kompetitor pilihan di jam prime.`;tone="down";}
+  else{head=`${nm} <b>setara</b> dengan kompetitor pilihan di jam prime.`;tone="";}
+  // 2. posisi
+  pts.push(`<b>Posisi:</b> peringkat ${b("#"+rank+" dari "+all.length)} venue yang dibandingkan. Okupansi prime ${nm} ${b(G.p+"%")}, sedangkan kompetitor di tengah-tengah (median) ${b(mP+"%")} — selisih ${b(pt(gap))}.`+(lead.p>G.p?` Paling penuh: ${nmv(lead)} (${lead.p}%).`:` ${nm} paling penuh di antara semuanya.`));
+  // 3. konsistensi harian
+  let win=0,tot=0;wd.forEach(d=>{const g=VD.d[d][kGoat];if(!g||!g[2])return;const cs=C.map(x=>{const y=VD.d[d][x.k];return y&&y[2]?y[3]/y[2]*100:null;}).filter(v=>v!=null);if(!cs.length)return;tot++;if(g[3]/g[2]*100>med(cs))win++;});
+  if(tot){const sh=R(win/tot*100);pts.push(`<b>Konsistensi:</b> dari ${tot} hari kerja, ${nm} lebih penuh dari median kompetitor di ${b(win+" hari")} (${sh}%). `+(sh>=65?"Artinya keunggulannya konsisten, bukan kebetulan satu-dua hari.":sh<=35?"Artinya ketinggalannya terjadi hampir tiap hari, bukan cuma hari tertentu.":"Hasilnya naik-turun: kadang menang, kadang kalah."));}
+  // 4. harga
+  const mH=md(C.map(x=>x.harga));
+  if(G.harga&&mH){const dh=R((G.harga-mH)/mH*100), pr=dh>=10?"lebih mahal":dh<=-10?"lebih murah":"mirip";
+    let t=`<b>Harga:</b> harga prime ${nm} ${b(fmtRb(G.harga))} vs median kompetitor ${b(fmtRb(mH))} — ${pr}${pr==="mirip"?"":" "+Math.abs(dh)+"%"}. `;
+    if(gap<=-5&&dh>=10){t+="Lebih mahal <i>dan</i> lebih sepi, jadi harga kemungkinan salah satu alasan pemain pilih tempat lain.";todo.push("Uji promo atau harga khusus di jam prime yang paling sepi, lalu pantau di tabel ini 2–4 minggu.");}
+    else if(gap<=-5){t+="Harganya sudah bersaing tapi tetap kalah, jadi masalahnya kemungkinan <b>bukan harga</b> — lebih ke lokasi, kualitas lapangan, promosi, atau komunitas/main bareng.";todo.push("Cek apa yang ditawarkan kompetitor yang lebih penuh (event, komunitas, fasilitas, foto & ulasan di aplikasi).");}
+    else if(gap>=5&&dh>=10)t+="Lebih mahal tapi tetap lebih penuh — posisinya kuat, harga bisa dipertahankan.";
+    else if(gap>=5){t+="Lebih penuh dengan harga yang sama atau lebih murah — ada ruang menaikkan harga prime pelan-pelan.";todo.push("Pertimbangkan naik harga prime sedikit, lalu cek okupansinya tetap aman.");}
+    else t+="Harga dan okupansi sama-sama di level pasar.";
+    pts.push(t);
+    const pf=C.filter(x=>x.harga&&x.harga>G.harga*1.05&&x.p>G.p+5).map(nmv);
+    if(pf.length)pts.push(`<b>Layak dipelajari:</b> ${pf.join(", ")} — lebih mahal dari ${nm} tapi lebih penuh. Berarti pemain mau bayar lebih untuk sesuatu yang mereka tawarkan.`);}
+  // 5. tren
+  if(kPer!=="all"&&G.d!=null){const cd=md(C.map(x=>x.d)),rise=C.filter(x=>x.d!=null).sort((a,b)=>b.d-a.d)[0];
+    let t=`<b>Tren:</b> dibanding ${kPer} hari sebelumnya, ${nm} ${G.d>0?"naik "+b(G.d+" poin"):G.d<0?"turun "+b(-G.d+" poin"):"tetap"}, kompetitor umumnya ${cd==null?"–":cd>0?"naik "+b(cd+" poin"):cd<0?"turun "+b(-cd+" poin"):"tetap"}. `;
+    if(cd!=null){if(G.d<=-5&&cd>-3){t+="Pasar nggak lagi sepi, jadi penurunan ini <b>khusus terjadi di "+nm+"</b> — perlu dicek penyebabnya.";todo.unshift("Cari tahu kenapa "+nm+" turun sementara kompetitor stabil (perubahan jadwal, harga, lapangan tutup, ulasan).");}
+      else if(G.d<=-3&&cd<=-3)t+="Kompetitor juga turun, jadi kemungkinan besar pasar sedang sepi secara umum (musim/libur).";
+      else if(G.d>=3&&G.d-cd>=3)t+="Naik lebih cepat dari kompetitor — arahnya bagus.";
+      else t+="Gerakannya kurang lebih searah dengan pasar.";}
+    if(rise&&rise.d>=5)t+=` Kompetitor yang paling naik: ${nmv(rise)} (${pt(rise.d)}).`;
+    pts.push(t);}
+  // 6. di luar prime
+  const mQ=md(C.map(x=>x.q));
+  if(G.q!=null&&mQ!=null){const dq=G.q-mQ;pts.push(`<b>Di luar jam prime:</b> ${nm} ${b(G.q+"%")} vs median kompetitor ${b(mQ+"%")} (${pt(dq)}). `+(dq<=-3?"Jam pagi–sore lebih sepi dari pesaing.":dq>=3?"Jam pagi–sore lebih ramai dari pesaing.":"Setara dengan pesaing."));
+    if(dq<=-3)todo.push("Isi jam sepi (pagi–sore) dengan paket siang, kelas, atau harga khusus member.");}
+  box.className="kana "+tone;
+  box.innerHTML=`<div class="kh">Ringkasan analisa · ${kPer==="all"?"sejak mulai riset":kPer+" hari terakhir"}</div><p class="kt">${head}</p><ul>${pts.map(x=>`<li>${x}</li>`).join("")}</ul>`+
+    (todo.length?`<div class="kh" style="margin-top:14px">Yang bisa dicoba</div><ul>${todo.slice(0,3).map(x=>`<li>${x}</li>`).join("")}</ul>`:"")+
+    `<div class="kc">Catatan: dihitung dari booking lewat AYO/Courtside saja (booking via WA/langsung tidak kelihatan). Venue dengan data kurang dari 3 hari kerja tidak ikut dihitung. Selisih di bawah 5 poin dianggap mirip.</div>`;
+  box.style.display="block";
 }
 function kAdd(k){const L=kCur();if(k===kGoat||L.includes(k))return kMsg("Sudah ada di daftar");if(L.length>=KMAX)return kMsg("Maksimal "+KMAX+" kompetitor");
   L.push(k);kSave();renderKomp();kMsg("Ditambah: "+VD.v[k].n);}

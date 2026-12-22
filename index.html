@@ -265,7 +265,8 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="chartbox" style="height:320px"><canvas id="kchart"></canvas></div>
 
   <h2>Ranking okupansi prime per wilayah</h2>
-  <div class="note" style="margin:-2px 0 8px">Urut okupansi prime (17–21) rata-rata hari kerja, minimal 3 hari data.</div>
+  <div class="note" style="margin:-2px 0 8px" id="rank-note">Urut okupansi prime (17–21) rata-rata hari kerja, minimal 3 hari data.</div>
+  <div class="seg" id="r-per" style="margin:12px 0 2px;flex-wrap:wrap"><button data-v="7">7 hari</button><button data-v="30">30 hari</button><button data-v="month">Bulan ini</button><button data-v="lastmonth">Bulan lalu</button><button data-v="all" class="on">Sejak mulai</button></div>
   <div class="col3" id="rank"></div>
 
   <h2>Status venue</h2>
@@ -329,7 +330,7 @@ let fSrc="semua", fReg="semua", pSel="today", vQuery="";
 let VD=null, vdTry=false;
 function loadVD(){
   if(VD||vdTry)return; vdTry=true;
-  fetch("data/venue_days.json?d="+encodeURIComponent(D.updated||"")).then(r=>r.json()).then(j=>{VD=j;renderPeriode();renderTable();renderKomp();}).catch(()=>{});
+  fetch("data/venue_days.json?d="+encodeURIComponent(D.updated||"")).then(r=>r.json()).then(j=>{VD=j;renderPeriode();renderTable();renderKomp();renderRank();}).catch(()=>{});
 }
 function curRange(){
   if(pSel==="date"){const dv=$("#p-date").value;return dv?[dv,dv,"Tanggal "+dv.slice(8,10)+"/"+dv.slice(5,7)]:null;}
@@ -471,13 +472,34 @@ function renderPerubahan(){
     ${row("Prime 17–21 · semua platform",p.prime_now,p.prime_prev)}${row("Semua jam · semua platform",p.occ_now,p.occ_prev)}${row("Semua jam · AYO",p.ayo_now,p.ayo_prev)}${row("Semua jam · Courtside",p.cs_now,p.cs_prev)}</div>`;
 }
 
+let rPer="all";
+function rankRange(){const all=Object.keys(VD.d).sort(),last=all[all.length-1];let a=all[0],b=last;
+  if(rPer==="7"||rPer==="30"){const t=new Date(last+"T00:00:00");t.setDate(t.getDate()-(+rPer)+1);a=_iso(t);}
+  else if(rPer==="month"||rPer==="lastmonth"){[a,b]=periodRange(rPer,last);}
+  return all.filter(d=>d>=a&&d<=b);}
 function renderRank(){
-  const R=D.rank||{};
+  let R={},note;
+  const LBL={"7":"7 hari terakhir","30":"30 hari terakhir",month:"bulan ini",lastmonth:"bulan lalu",all:"sejak mulai riset"};
+  if(VD){
+    const dates=rankRange(), wd=dates.filter(isWk), acc={};
+    const bySrc={};(D.venues||[]).forEach(x=>{if(x.key)bySrc[x.key]=x.src;});
+    wd.forEach(d=>{const day=VD.d[d];for(const k in day){const x=day[k];if(!x[2])continue;const e=acc[k]||(acc[k]={ps:0,pb:0,n:0});e.ps+=x[2];e.pb+=x[3];e.n++;}});
+    const minN=Math.min(3,Math.max(1,wd.length));
+    ["Jakarta","Tangsel","Bandung"].forEach(rg=>{
+      R[rg]=Object.keys(acc).filter(k=>srcOK(k,"semua")&&VD.v[k].r===rg&&acc[k].n>=minN)
+        .sort((x,y)=>(acc[y].pb/acc[y].ps-acc[x].pb/acc[x].ps)||(acc[y].ps-acc[x].ps))
+        .map(k=>({name:VD.v[k].n,src:bySrc[k]||(VD.v[k].s==="cs"?"courtside":"ayo"),occ:Math.round(acc[k].pb/acc[k].ps*100),goat:KG[k]?1:0}));});
+    note=`Urut okupansi prime (17–21), rata-rata hari kerja (Sen–Jum), ditimbang per slot. Periode: <b>${LBL[rPer]}</b>`+(wd.length?` (${wd.length} hari kerja, ${rangeTxt(wd[0],wd[wd.length-1])})`:" (belum ada hari kerja)")+`. Minimal ${minN} hari data. ★ = venue GOAT (kalau di luar 8 besar, posisinya tetap ditampilkan).`;
+  }else{loadVD();R=D.rank||{};note="Urut okupansi prime (17–21) rata-rata hari kerja sejak mulai riset, minimal 3 hari data.";}
+  $("#rank-note").innerHTML=note;
   $("#rank").innerHTML=["Jakarta","Tangsel","Bandung"].map(rg=>{
-    const items=(R[rg]||[]).slice(0,8).map((x,i)=>`<li><span class="i">${i+1}</span>
-      <span>${x.goat?'<span class="gstar">★ </span>':''}${x.name} <span class="tag t-${x.src}">${x.src==='both'?'2 sumber':x.src}</span></span>
-      <span class="o">${pct(x.occ)}</span></li>`).join("");
-    return `<div class="card rank" style="padding:10px 13px"><div style="font-weight:700;font-size:13.5px;margin:4px 2px 6px">${rg}</div><ol>${items||'<li class="pill">—</li>'}</ol></div>`;
+    const L=R[rg]||[], top=L.slice(0,8), gi=L.findIndex(x=>x.goat);
+    const li=(x,i)=>`<li><span class="i">${i+1}</span>
+      <span>${x.goat?'<span class="gstar">★ </span>':''}${esc(x.name)} <span class="tag t-${x.src}">${x.src==='both'?'2 sumber':x.src}</span></span>
+      <span class="o">${pct(x.occ)}</span></li>`;
+    let items=top.map(li).join("");
+    if(gi>=8)items+=`<li class="pill" style="justify-content:center">…</li>`+li(L[gi],gi);
+    return `<div class="card rank" style="padding:10px 13px"><div style="font-weight:700;font-size:13.5px;margin:4px 2px 6px">${rg} <span class="pill" style="font-weight:400">· ${L.length} venue</span></div><ol>${items||'<li class="pill">—</li>'}</ol></div>`;
   }).join("");
 }
 
@@ -804,6 +826,7 @@ $("#p-sel").addEventListener("click",e=>{if(e.target.dataset.p){pSel=e.target.da
   renderPeriode();renderTable();}});
 ["#p-date","#p-from","#p-to"].forEach(id=>{const el=$(id);el.min=(D.meta||{}).ayo_start||"";el.max=D.date||"";el.addEventListener("change",()=>{renderPeriode();renderTable();});});
 kInit();
+$("#r-per").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;rPer=v;$$("#r-per button").forEach(b=>b.classList.toggle("on",b===e.target));renderRank();});
 $("#vsearch").addEventListener("input",e=>{vQuery=e.target.value.trim().toLowerCase();renderTable();});
 
 renderAll();

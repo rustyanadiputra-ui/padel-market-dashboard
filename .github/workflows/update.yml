@@ -29,3 +29,5 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add -A
           git diff --cached --quiet || (git commit -m "Update data $(TZ=Asia/Jakarta date '+%F %H.%M')" && git push)
+      - name: Cek kesehatan data (gagal = email ke pemilik repo)
+        run: python cek_kesehatan.py

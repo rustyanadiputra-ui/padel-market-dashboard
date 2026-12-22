@@ -20,10 +20,12 @@ Pakai:  python update.py            -> hari ini
 import concurrent.futures as cf
 import datetime
 import json
+import os
 import pathlib
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 
 BASE = pathlib.Path(__file__).resolve().parent
@@ -128,11 +130,22 @@ def scrape_ayo(date, master):
         for vid, res in zip(ids, ex.map(lambda v: ayo_one(v, date), ids)):
             out[vid] = res
     fail = [v for v, r in out.items() if r is None]
-    # ulang yang gagal — paralel, sekali saja
+    # ulang yang gagal makin pelan (6 jalur, 2 jalur, lalu 1 jalur) supaya nggak ada venue yang kelewat
     if fail and len(fail) < len(ids) * 0.5:   # kalau >50% gagal, kemungkinan diblok: jangan buang waktu
-        with cf.ThreadPoolExecutor(WORKERS) as ex:
-            for vid, res in zip(fail, ex.map(lambda v: ayo_one(v, date), fail)):
-                out[vid] = res
+        def slow(v, pause):
+            time.sleep(pause)
+            return ayo_one(v, date)
+        for workers, pause in ((WORKERS, 0.0), (2, 0.8), (1, 2.0)):
+            if not fail:
+                break
+            print("  AYO: ulang %d venue yang gagal (%d jalur)..." % (len(fail), workers))
+            time.sleep(5)
+            with cf.ThreadPoolExecutor(workers) as ex:
+                for vid, res in zip(fail, ex.map(lambda v: slow(v, pause), fail)):
+                    out[vid] = res
+            fail = [v for v in fail if out[v] is None]
+        if fail:
+            print("  AYO: %d venue tetap gagal." % len(fail))
     rows = []
     for vid, r in out.items():
         if not r:
@@ -205,6 +218,11 @@ def cs_grid(mitra, date):
                 "closed": 1 if g.get("closed") else 0,
                 "byhour": byhour(slots, hr, lambda s: not s.get("available")),
             }
+        except urllib.error.HTTPError as e:
+            if e.code == 404:   # venue terdaftar tapi nggak punya halaman booking: bukan gagal scrape
+                return {"courts": 0, "slots": 0, "booked": 0, "prime_slots": 0, "prime_booked": 0,
+                        "price_prime": None, "price_siang": None, "closed": 1, "byhour": {}, "no_booking": 1}
+            time.sleep(0.5 * (k + 1))
         except Exception:
             time.sleep(0.5 * (k + 1))
     return None
@@ -685,6 +703,44 @@ def daily_vd(vd):
         out.append(rec)
     return out
 
+# ---------- catatan kesehatan scrape (data/health.json) ----------
+# Tiap run mencatat: berapa venue dicoba, berhasil diambil, gagal diambil (beda dengan "venue memang
+# nggak buka slot"), dan nama venue yang gagal. Dipakai buat ngecek kualitas data, tidak tampil di halaman.
+HEALTH_PATH = DATA / "health.json"
+
+def health_src(raw, kind, master=None):
+    if raw is None:
+        return {"status": "gagal total"}
+    if kind == "ayo":
+        items = [(str(k), (master or {}).get(str(k), ["?"])[0], r) for k, r in raw.items()]
+    else:
+        items = [(k, v.get("name"), r) for k, (v, r) in raw.items() if not v.get("soon")]
+    fail = [nm for _, nm, r in items if r is None]
+    kosong = sum(1 for _, _, r in items if r is not None and r.get("slots", 0) == 0 and not r.get("no_booking"))
+    nobook = sum(1 for _, _, r in items if r is not None and r.get("no_booking"))
+    isi = sum(1 for _, _, r in items if r is not None and r.get("slots", 0) > 0)
+    return {"dicoba": len(items), "berhasil": len(items) - len(fail), "gagal": len(fail),
+            "tanpa_slot": kosong, "tanpa_halaman_booking": nobook, "punya_slot": isi,
+            "persen_berhasil": round((len(items) - len(fail)) / len(items) * 100, 1) if items else 0,
+            "venue_gagal": sorted(nm or "?" for nm in fail)[:50]}
+
+def health_log(date, mode, ayo_raw, cs_res, master, note=None):
+    try:
+        h = load_json(HEALTH_PATH, [])
+        now = datetime.datetime.now(WIB)
+        e = {"tgl": date, "jam": now.strftime("%H.%M"), "mode": mode,
+             "pemicu": os.environ.get("GITHUB_EVENT_NAME") or "laptop",
+             "ayo": health_src(ayo_raw, "ayo", master), "courtside": health_src(cs_res, "cs")}
+        if note:
+            e["catatan"] = note
+        h.append(e)
+        HEALTH_PATH.write_text(json.dumps(h[-120:], ensure_ascii=False, indent=1), encoding="utf-8")
+        print("Kesehatan: AYO %s, Courtside %s" % (
+            e["ayo"].get("persen_berhasil", e["ayo"].get("status")),
+            e["courtside"].get("persen_berhasil", e["courtside"].get("status"))))
+    except Exception as ex:
+        print("health.json gagal ditulis:", ex)
+
 def build_data(date):
     master = load_json(BASE / "ayo_venues.json", {})
     now = datetime.datetime.now(WIB)
@@ -730,6 +786,7 @@ def build_data(date):
                 if c["source"] == "both": m["dup"] = 1
                 else: m.pop("dup", None)
     write_vd(vd)
+    health_log(date, "pagi" if not late else "telat (tidak menimpa)", ayo_raw, cs_res, master)
     try:
         jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite=not late)
     except Exception as e:
@@ -923,6 +980,7 @@ def build_sore(date):
     for mitra, (v, r) in (cs_res or {}).items():
         if r and r.get("prime_slots"):
             got["c" + mitra] = (r["prime_slots"], r["prime_booked"])
+    health_log(date, "sore", ayo_raw or None, cs_res or None, master)
     day = vd["d"][date]; n = 0
     for k, x in day.items():
         if k in got:

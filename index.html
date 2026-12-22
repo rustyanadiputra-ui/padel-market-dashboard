@@ -84,6 +84,9 @@ tr.goat td{background:var(--tint)}
 .t-courtside{color:var(--grape);background:var(--tint)}
 .swatch{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin:0 3px 0 2px}
 #f-day .ds{display:none}
+.col2{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
+@media(max-width:720px){.col2{grid-template-columns:1fr}}
+.kana .big{font-size:15px}
 .t-warn{color:#9a5b06;background:#fdf1dc;white-space:nowrap}
 .t-both{color:#8a5a00;background:#fbf0d9}
 .gstar{color:var(--violet)}
@@ -145,6 +148,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   .filters .seg{padding:2px}
   .filters .seg button{padding:5px 7px;font-size:12px}
   #f-day .dl{display:none}#f-day .ds{display:inline}
+  #t-harga th,#t-harga td{padding:9px 6px;font-size:12px}#t-harga td:first-child{white-space:normal;min-width:110px}
   #totop{right:14px;bottom:16px}
   h1{font-size:30px}
   h2{font-size:22px;margin-top:44px}
@@ -206,6 +210,9 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="kpis" id="kpis"></div>
   <div class="note" id="kpinote" style="margin-top:8px"></div>
 
+  <h2>Ringkasan cepat <span class="pill">otomatis tiap update · ikut filter platform &amp; wilayah</span></h2>
+  <div class="kana" id="quick"><div class="note">Memuat…</div></div>
+
   <h2>Rekap per kota <span class="pill">cara hitung sama dengan artifact riset</span></h2>
   <div class="note" style="margin:-2px 0 8px"><b>Rata-rata hari kerja (Sen–Jum)</b> sejak mulai riset, ditimbang per slot (total slot terisi ÷ total slot). <b>Prime</b> = jam mulai 17–21. Ikut filter platform di atas.</div>
   <div class="scroll"><table id="rekap"><thead><tr>
@@ -216,9 +223,12 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <h2>GOAT vs pasar</h2>
   <div class="note" style="margin:-2px 0 8px">Angka besar = <b>okupansi prime GOAT (jam 17–21)</b>, rata-rata hari kerja sejak mulai riset. Semua pembanding di blok pertama juga <b>prime</b>, dibanding venue AYO lain di wilayah yang sama: <b>median</b> = venue di tengah-tengah; <b>batas masuk 25% teratas</b> = okupansi prime minimal supaya masuk seperempat venue terbaik di wilayah itu. Blok kedua = okupansi semua jam, di luar prime, dan harga, masing-masing dibanding median wilayah.</div>
   <div class="goatgrid" id="goat"></div>
-
-  <h2>Perubahan terbaru</h2>
-  <div id="perubahan"></div>
+  <div class="krow" style="margin-top:22px">
+    <div class="seg" id="g-sel"><button data-v="a3255" class="on">Cibis</button><button data-v="a859">Bintaro</button><button data-v="a2513">Bandung</button></div>
+    <div class="seg" id="g-mode"><button data-v="w" class="on">Mingguan</button><button data-v="d">Harian</button></div>
+  </div>
+  <div class="note" id="goatnote" style="margin-top:8px"></div>
+  <div class="chartbox" style="height:300px"><canvas id="goattrend"></canvas></div>
 
   <h2>Ringkasan okupansi per periode</h2>
   <div class="seg wrap" id="p-sel">
@@ -237,18 +247,13 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   </div>
   <div id="periode"></div>
 
-  <h2>Tren okupansi harian <span class="pill">semua jam</span></h2>
+  <h2>Tren okupansi harian <span class="pill">prime &amp; semua jam · ikut filter platform &amp; wilayah</span></h2>
   <div class="note" id="trendnote" style="margin:-2px 0 8px"></div>
-  <div class="chartbox"><canvas id="trend"></canvas></div>
+  <div class="chartbox" style="height:300px"><canvas id="trend"></canvas></div>
 
-  <h2>Okupansi prime GOAT vs pasar</h2>
-  <div class="note" style="margin:-2px 0 8px">Okupansi prime (17–21) tiap hari kerja: venue GOAT vs semua venue AYO di wilayahnya (Cibis → Jakarta Selatan, Bintaro → Tangerang Selatan, Bandung → Bandung Raya). Sama dengan data "Okupansi prime harian GOAT" di artifact.</div>
-  <div class="seg" id="g-sel">
-    <button data-v="Cibis" class="on">Cibis</button>
-    <button data-v="Bintaro">Bintaro</button>
-    <button data-v="Bandung">Bandung</button>
-  </div>
-  <div class="chartbox"><canvas id="goattrend"></canvas></div>
+  <h2>Permintaan pasar per minggu <span class="pill">panel venue tetap · hari kerja</span></h2>
+  <div class="note" style="margin:-2px 0 8px" id="demnote"></div>
+  <div class="chartbox" style="height:300px"><canvas id="demand"></canvas></div>
 
   <h2>Pantau kompetitor <span class="pill">lo yang pilih</span></h2>
   <div class="note" style="margin:-2px 0 8px">Pilih venue GOAT, lalu tambah kompetitor yang mau dipantau: ketik nama venue dari AYO atau Courtside (maks. 8). Angka = <b>rata-rata sesuai tombol jenis hari di atas</b> (bawaan: hari kerja Sen–Jum), ditimbang per slot; <b>prime</b> = jam 17–21. Daftar ini sementara, hilang kalau halaman di-refresh.</div>
@@ -301,16 +306,18 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--violet);font-size:14p
   <div class="note" style="margin:-2px 0 8px">Okupansi prime &amp; semua jam per hari sejak mulai riset (ditimbang per slot), ikut filter platform &amp; wilayah. Akhir pekan baru tercatat lengkap sejak 19/12; data lama banyak yang bolong, jadi batang Sab/Min masih dari sedikit hari (jumlah hari ada di tooltip).</div>
   <div class="chartbox"><canvas id="weekday"></canvas></div>
 
-  <h2>Okupansi prime per ukuran venue</h2>
-  <div class="note" style="margin:-2px 0 8px">Okupansi prime rata-rata hari kerja, dikelompokkan dari jumlah lapangan tiap venue. Ikut filter platform &amp; wilayah.</div>
-  <div class="chartbox"><canvas id="ukuran"></canvas></div>
+  <h2>Peta harga vs okupansi <span class="pill">posisi harga tiap venue</span></h2>
+  <div class="note" style="margin:-2px 0 8px" id="scnote"></div>
+  <div class="chartbox" style="height:400px"><canvas id="scatter"></canvas></div>
+  <div class="col2" style="margin-top:12px">
+    <div class="scroll" style="margin:0"><table id="t-tier"><thead><tr><th>Kelas harga prime</th><th class="num">Venue</th><th class="num hide-m">Lap</th><th class="num">Prime</th><th class="num">Semua jam</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll" style="margin:0"><table id="t-uk"><thead><tr><th>Ukuran venue</th><th class="num">Venue</th><th class="num">Prime</th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div class="note" style="margin-top:6px">Tabel: rata-rata hari kerja sejak mulai riset (cara artifact), ikut filter platform &amp; wilayah.</div>
 
-  <h2>Okupansi prime per kelas harga</h2>
-  <div class="note" style="margin:-2px 0 8px">Venue dikelompokkan dari harga prime per jam (median hari kerja). Batang = okupansi prime; arahkan kursor buat lihat jumlah venue.</div>
-  <div class="chartbox"><canvas id="tiers"></canvas></div>
-
-  <h2>Venue yang ada di dua sumber</h2>
-  <div id="overlap"></div>
+  <h2>Perubahan harga <span class="pill">10 hari kerja terakhir vs 10 sebelumnya</span></h2>
+  <div class="note" style="margin:-2px 0 8px" id="hnote"></div>
+  <div class="scroll"><table id="t-harga"><thead><tr><th>Venue</th><th class="num">Harga prime</th><th class="num">Ubah</th><th class="num">Okupansi prime</th></tr></thead><tbody></tbody></table></div>
 
   <h2>Semua venue <span class="pill" id="vcount"></span></h2>
   <div class="note" style="margin:-2px 0 8px" id="vnote">Kolom <b>Prime</b> = jam 17–21, <b>Semua jam</b> = seharian.</div>
@@ -348,7 +355,7 @@ let fSrc="semua", fReg="semua", pSel="today", vQuery="";
 let VD=null, vdTry=false;
 function loadVD(){
   if(VD||vdTry)return; vdTry=true;
-  fetch("data/venue_days.json?d="+encodeURIComponent(D.updated||"")).then(r=>r.json()).then(j=>{VD=j;renderPeriode();renderTable();renderKomp();renderRank();}).catch(()=>{});
+  fetch("data/venue_days.json?d="+encodeURIComponent(D.updated||"")).then(r=>r.json()).then(j=>{VD=j;renderPeriode();renderTable();renderKomp();renderRank();renderQuick();renderHarga();renderCharts();renderGoatTrend();}).catch(()=>{});
 }
 function curRange(){
   if(pSel==="date"){const dv=$("#p-date").value;return dv?[dv,dv,"Tanggal "+dv.slice(8,10)+"/"+dv.slice(5,7)]:null;}
@@ -403,7 +410,7 @@ function renderMeta(){
   const tn=$("#trendnote");
   if(tn&&m.ayo_start){
     const f=d=>d?d.slice(8,10)+"/"+d.slice(5,7):"–";
-    tn.innerHTML=`AYO sejak <b>${f(m.ayo_start)}</b> (Okt), Courtside sejak <b>${f(m.cs_start)}</b> (Des). `+
+    tn.innerHTML=`Garis = rata-rata 5 hari kerja terakhir (biar naik-turun harian nggak bikin bingung), titik = angka prime per hari (kuning = akhir pekan). AYO sejak <b>${f(m.ayo_start)}</b> (Okt), Courtside sejak <b>${f(m.cs_start)}</b> (Des). `+
       `<b>${m.hari_data}</b> hari data (${m.hari_kerja??"–"} hari kerja) dari ${m.rentang_hari} hari — <b>${m.hari_hilang} hari hilang</b> `+
       `<span title="${(m.tgl_hilang||[]).join(', ')}" style="text-decoration:underline dotted;cursor:help">(API AYO nggak ngasih data di hari itu)</span>. Tiap hari = snapshot pagi hari-H. Arsiran: <span class="swatch" style="background:rgba(130,93,135,.18)"></span>akhir pekan · <span class="swatch" style="background:rgba(150,150,156,.35)"></span>data tidak ada.`+
       (m.telat?` <b style="color:var(--bad)">Update terakhir jalan telat, jadi data pagi ${f(m.data_tgl)} dipertahankan.</b>`:"");
@@ -598,7 +605,7 @@ function renderTable(){
     <td class="num hide-m">${x.x==null?'–':(typeof x.x==="number"&&$("#vth-x").textContent.startsWith("Hari")?x.x:pctN(x.x))}</td><td class="num">${fmtRb(x.harga)}</td></tr>`).join("");
 }
 
-let chT,chTier,chGoat,chJam,chWk,chUk,gSel="Cibis";
+let chT,chTier,chGoat,chJam,chWk,chUk,chDem,chSc,gSel="a3255",gMode="w";
 function chartStyle(){
   const C=Chart.defaults, small=window.innerWidth<720;
   C.font.family='-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",sans-serif';
@@ -630,34 +637,10 @@ function trendFull(){ // D.trend cuma hari ber-data (MM-DD) -> isi kalender leng
 function renderCharts(){
   if(!window.Chart)return;
   chartStyle();
-  const tf=trendFull(), tr=tf?tf.rows:[];
-  const g={color:"#86868b",font:{size:11,family:"-apple-system,BlinkMacSystemFont,Inter,Segoe UI,sans-serif"}};
-  if(tr.length){
-    chT&&chT.destroy();
-    const _mx=Math.max(10,...tr.filter(Boolean).flatMap(x=>[x.occ,x.ayo,x.courtside]).filter(v=>v!=null));
-    const V=f=>tr.map(x=>x?f(x):null);
-    const _ymax=Math.min(100,Math.ceil(_mx/10)*10+10);
-    chT=new Chart($("#trend"),{type:"line",
-      data:{labels:tf.days.map(fd),datasets:[
-        {label:"Semua platform",data:V(x=>x.occ),borderColor:"#825D87",backgroundColor:"rgba(130,93,135,.10)",fill:true,tension:.3,spanGaps:true},
-        {label:"AYO",data:V(x=>x.ayo),borderColor:"#2E8FA6",tension:.3,spanGaps:true},
-        {label:"Courtside",data:V(x=>x.courtside),borderColor:"#D99A1E",tension:.3,spanGaps:false}]},
-      plugins:[bandPlugin],
-      options:{maintainAspectRatio:false,plugins:{legend:{labels:g},band:{flags:tf.flags},
-        tooltip:{callbacks:{title:it=>{const d=tf.days[it[0].dataIndex];return HARI[new Date(d+"T00:00:00").getDay()]+", "+fd(d)+(tf.flags[it[0].dataIndex]===2?" — data tidak ada":"");}}}},
-        elements:{point:{radius:0,hitRadius:8},line:{borderWidth:2}},
-        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true,max:_ymax},x:{ticks:{...g,maxRotation:0,autoSkip:true,maxTicksLimit:8},grid:{display:false}}}}});
-  }else $("#trend").parentNode.innerHTML='<div class="note">Tren terisi setelah beberapa hari data terkumpul.</div>';
+  const g={color:"#86868b"};
+  renderTrend();renderDemand();
   const RR=RK(fSrc,fReg)||{};
-  const ti=RR.tier||[];
-  chTier&&chTier.destroy();
-  if(ti.length){
-    chTier=new Chart($("#tiers"),{type:"bar",
-      data:{labels:ti.map(x=>window.innerWidth<720&&x.tier.includes("–")?[x.tier.split("–")[0]+"–",x.tier.split("–")[1]]:x.tier),datasets:[{data:ti.map(x=>x.occ_prime),backgroundColor:"#825D87",borderRadius:6}]},
-      options:{maintainAspectRatio:false,plugins:{legend:{display:false},
-        tooltip:{callbacks:{label:c=>c.parsed.y+"% prime · "+ti[c.dataIndex].venue+" venue, "+ti[c.dataIndex].lapangan+" lapangan"}}},
-        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:{...g,autoSkip:false},grid:{display:false}}}}});
-  }
+  renderScatter(RR);
   renderJam();
   const wd=RR.hari||[];
   chWk&&chWk.destroy();
@@ -670,16 +653,7 @@ function renderCharts(){
         tooltip:{callbacks:{label:c=>c.dataset.label+": "+c.parsed.y+"% ("+wd[c.dataIndex].n+" hari)"}}},
         scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:{...g,autoSkip:false},grid:{display:false}}}}});
   }
-  const uk=RR.ukuran||[];
-  chUk&&chUk.destroy();
-  if(uk.length){
-    chUk=new Chart($("#ukuran"),{type:"bar",
-      data:{labels:uk.map(x=>x.ukuran+" lap"),datasets:[{data:uk.map(x=>x.occ_prime),
-        backgroundColor:"#C8A2C8",borderRadius:6}]},
-      options:{maintainAspectRatio:false,plugins:{legend:{display:false},
-        tooltip:{callbacks:{label:c=>c.parsed.y+"% prime · "+(uk[c.dataIndex].venue)+" venue"}}},
-        scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true},x:{ticks:{...g,autoSkip:false},grid:{display:false}}}}});
-  }
+  // (grafik ukuran venue diganti tabel di bagian Peta harga vs okupansi)
 }
 
 // ---- okupansi per jam: hari kerja vs akhir pekan (data/jam_days.json, mulai 23/12) ----
@@ -736,23 +710,174 @@ function renderJam(){
   box.className="kana";box.style.display="block";
 }
 
+// ---- GOAT vs pasar: mingguan (GOAT vs median & batas 25% teratas wilayah) / harian (data artifact) ----
+const GNM={a3255:"Cibis",a859:"Bintaro",a2513:"Bandung"};
+function weekKey(d){const t=new Date(d+"T00:00:00"),g=(t.getDay()+6)%7;t.setDate(t.getDate()-g);return _iso(t);}
+function quant(a,q){a=a.slice().sort((x,y)=>x-y);if(!a.length)return null;const i=(a.length-1)*q,l=Math.floor(i);return a[l]+(a[Math.min(l+1,a.length-1)]-a[l])*(i-l);}
 function renderGoatTrend(){
-  if(window.Chart)chartStyle();
-  if(!window.Chart)return;
-  const gt=D.goat_trend; if(!gt||!gt.venues)return;
-  const v=gt.venues[gSel]; if(!v)return;
-  const g={color:"#86868b",font:{size:11,family:"-apple-system,BlinkMacSystemFont,Inter,Segoe UI,sans-serif"}};
-  chGoat&&chGoat.destroy();
-  chGoat=new Chart($("#goattrend"),{type:"line",
-    data:{labels:gt.labels,datasets:[
-      {label:gSel+" (GOAT)",data:v.g,borderColor:"#825D87",backgroundColor:"rgba(130,93,135,.10)",fill:true,tension:.3,spanGaps:false},
-      {label:"Pasar "+v.region,data:v.m,borderColor:"#a1a1a6",borderDash:[5,4],tension:.3,spanGaps:false}]},
-    options:{maintainAspectRatio:false,plugins:{legend:{labels:g}},
-      elements:{point:{radius:0,hitRadius:8},line:{borderWidth:2}},
-      scales:{y:{ticks:{...g,callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false},beginAtZero:true,max:100},x:{ticks:{...g,maxRotation:0,autoSkip:true,maxTicksLimit:8},grid:{display:false}}}}});
+  if(!window.Chart)return; chartStyle(); chGoat&&chGoat.destroy();
+  const nm=GNM[gSel];
+  if(gMode==="d"||!VD){ // harian (= artifact)
+    const gt=D.goat_trend;const v=gt&&gt.venues&&gt.venues[nm];if(!v)return;
+    if(!VD)loadVD();
+    const roll=a=>a.map((x,i)=>{const w=a.slice(Math.max(0,i-4),i+1).filter(y=>y!=null);return w.length>=3?Math.round(w.reduce((p,q)=>p+q,0)/w.length):null;});
+    $("#goatnote").innerHTML=`<b>Harian</b> (hari kerja): titik = okupansi prime ${nm} tiap hari, garis = rata-rata 5 hari kerja; abu-abu = pasar AYO ${v.region}. Sama dengan data "Okupansi prime harian GOAT" di artifact.`;
+    chGoat=new Chart($("#goattrend"),{type:"line",data:{labels:gt.labels.map(x=>x.length===5?x.slice(3)+"/"+x.slice(0,2):x),datasets:[
+      {label:nm+" · rata-rata 5 hari",data:roll(v.g),borderColor:"#825D87",borderWidth:3,tension:.35,spanGaps:true,pointRadius:0},
+      {label:nm+" · harian",data:v.g,showLine:false,pointRadius:2.5,pointBackgroundColor:"rgba(130,93,135,.35)",backgroundColor:"rgba(130,93,135,.35)",borderColor:"transparent"},
+      {label:"Pasar "+v.region,data:roll(v.m),borderColor:"#a1a1a6",borderDash:[5,4],borderWidth:2,tension:.35,spanGaps:true,pointRadius:0}]},
+      options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},scales:{y:{beginAtZero:true,max:100,ticks:{callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false}},x:{ticks:{autoSkip:true,maxTicksLimit:8},grid:{display:false}}}}});
+    return;}
+  const m=VD.v[gSel],W={};
+  Object.keys(VD.d).sort().forEach(d=>{if(isWE(d))return;const wk=weekKey(d),day=VD.d[d],e=W[wk]||(W[wk]={g:[0,0],v:{},n:0});e.n++;
+    for(const k in day){const x=day[k];if(!x[2])continue;const mm=VD.v[k];if(!mm||mm.s!=="ayo"||mm.w!==m.w)continue;const f=e.v[k]||(e.v[k]=[0,0,0]);f[0]+=x[2];f[1]+=x[3];f[2]++;}
+    const gx=day[gSel];if(gx&&gx[2]){e.g[0]+=gx[2];e.g[1]+=gx[3];}});
+  const wks=Object.keys(W).sort(),rows=wks.map(w=>{const e=W[w],occ=Object.values(e.v).filter(f=>f[2]>=Math.min(3,e.n)).map(f=>f[1]/f[0]*100);
+    const gv=e.g[0]?e.g[1]/e.g[0]*100:null,rank=gv==null?null:occ.filter(o=>o>gv+1e-9).length+1;
+    return {w,n:e.n,g:gv==null?null:Math.round(gv),med:occ.length?Math.round(quant(occ,.5)):null,top:occ.length?Math.round(quant(occ,.75)):null,rank,of:occ.length};});
+  const L=rows[rows.length-1],F=rows.find(r=>r.g!=null);
+  $("#goatnote").innerHTML=`<b>Mingguan</b> (rata-rata hari kerja, ditimbang per slot): ${nm} vs venue AYO lain di ${esc(m.w)} — <b>median</b> = venue di tengah, <b>batas 25% teratas</b> = okupansi minimal untuk masuk seperempat terbaik. Minggu terakhir (${L.n} hari kerja): ${nm} <b>${L.g??"–"}%</b>, peringkat <b>#${L.rank??"–"} dari ${L.of}</b>`+(F&&F.rank&&L.rank?` (minggu pertama #${F.rank} dari ${F.of})`:"")+`.`;
+  chGoat=new Chart($("#goattrend"),{type:"line",data:{labels:rows.map(r=>fd(r.w)),datasets:[
+    {label:nm,data:rows.map(r=>r.g),borderColor:"#825D87",backgroundColor:"rgba(130,93,135,.10)",fill:false,borderWidth:3,tension:.3,pointRadius:3.5,pointBackgroundColor:"#825D87"},
+    {label:"Batas 25% teratas",data:rows.map(r=>r.top),borderColor:"#D99A1E",borderDash:[2,3],borderWidth:2,tension:.3,pointRadius:0},
+    {label:"Median venue "+m.w,data:rows.map(r=>r.med),borderColor:"#a1a1a6",borderDash:[6,4],borderWidth:2,tension:.3,pointRadius:0}]},
+    options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+      plugins:{tooltip:{callbacks:{title:it=>"Minggu "+fd(rows[it[0].dataIndex].w)+" ("+rows[it[0].dataIndex].n+" hari kerja)",afterBody:it=>{const r=rows[it[0].dataIndex];return r.rank?`Peringkat ${nm}: #${r.rank} dari ${r.of}`:"";},label:c=>" "+c.dataset.label+": "+(c.raw==null?"–":c.raw+"%")}}},
+      scales:{y:{beginAtZero:true,suggestedMax:70,max:100,ticks:{callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false}},x:{ticks:{autoSkip:true,maxRotation:0},grid:{display:false}}}}});
 }
 
-// ---------- Pantau kompetitor (daftar dipilih user, disimpan di browser) ----------
+// ---- tren harian dari data per venue: rata-rata 5 hari kerja + titik harian + akhir pekan ----
+const inFilt=k=>srcOK(k,fSrc)&&(fReg==="semua"||VD.v[k].r===fReg);
+function dayTot(d,f){let s=0,b=0,ps=0,pb=0;const day=VD.d[d];for(const k in day){if(!f(k))continue;const x=day[k];s+=x[0];b+=x[1];ps+=x[2];pb+=x[3];}return {s,b,ps,pb};}
+function renderTrend(){
+  if(!window.Chart)return; chT&&chT.destroy();
+  if(!VD){loadVD();return;}
+  const st=(D.meta||{}).ayo_start||Object.keys(VD.d).sort()[0],days=calDays(st,D.date),T={};
+  days.forEach(d=>{if(VD.d[d])T[d]=dayTot(d,inFilt);});
+  const wk=days.filter(d=>T[d]&&!isWE(d)&&T[d].ps);
+  const roll=(d,num,den)=>{const i=wk.indexOf(d);if(i<0)return null;const w=wk.slice(Math.max(0,i-4),i+1);let a=0,b=0;w.forEach(x=>{a+=T[x][num];b+=T[x][den];});return b?Math.round(a/b*100):null;};
+  const P=d=>T[d]&&T[d].ps?Math.round(T[d].pb/T[d].ps*100):null;
+  const flags=days.map(d=>VD.d[d]?(isWE(d)?1:0):2);
+  chT=new Chart($("#trend"),{type:"line",data:{labels:days.map(fd),datasets:[
+    {label:"Prime · rata-rata 5 hari kerja",data:days.map(d=>roll(d,"pb","ps")),borderColor:"#825D87",backgroundColor:"rgba(130,93,135,.08)",fill:true,borderWidth:3,tension:.35,spanGaps:true,pointRadius:0},
+    {label:"Semua jam · rata-rata 5 hari kerja",data:days.map(d=>roll(d,"b","s")),borderColor:"#C8A2C8",borderWidth:2.5,tension:.35,spanGaps:true,pointRadius:0},
+    {label:"Prime harian (hari kerja)",data:days.map(d=>isWE(d)?null:P(d)),showLine:false,pointRadius:2.5,pointBackgroundColor:"rgba(130,93,135,.35)",backgroundColor:"rgba(130,93,135,.35)",borderColor:"transparent"},
+    {label:"Prime harian (akhir pekan)",data:days.map(d=>isWE(d)?P(d):null),showLine:false,pointRadius:4,pointBackgroundColor:"#D99A1E",backgroundColor:"#D99A1E",borderColor:"transparent"}]},
+    plugins:[bandPlugin],
+    options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},plugins:{band:{flags},
+      tooltip:{filter:c=>c.raw!=null,callbacks:{title:it=>{const d=days[it[0].dataIndex];return HARI[new Date(d+"T00:00:00").getDay()]+", "+fd(d)+(flags[it[0].dataIndex]===2?" — data tidak ada":"");},label:c=>" "+c.dataset.label+": "+c.raw+"%"}}},
+      scales:{y:{beginAtZero:true,suggestedMax:60,ticks:{callback:v=>v+"%"},grid:{color:"#ececf0"},border:{display:false}},x:{ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:9},grid:{display:false}}}}});
+}
+
+// ---- permintaan per minggu: panel venue tetap (hadir >=80% hari kerja sejak 02/11) ----
+const PANEL_FROM="2026-11-02";
+function renderDemand(){
+  if(!window.Chart)return; chDem&&chDem.destroy();
+  if(!VD){loadVD();return;}
+  const wd=Object.keys(VD.d).sort().filter(d=>d>=PANEL_FROM&&!isWE(d)),cnt={};
+  wd.forEach(d=>{for(const k in VD.d[d])cnt[k]=(cnt[k]||0)+1;});
+  const panel=new Set(Object.keys(cnt).filter(k=>cnt[k]>=wd.length*0.8&&inFilt(k)));
+  const W={};wd.forEach(d=>{const wk=weekKey(d),e=W[wk]||(W[wk]={n:0,ps:0,pb:0,lap:0});e.n++;const day=VD.d[d];
+    panel.forEach(k=>{const x=day[k];if(!x)return;e.ps+=x[2];e.pb+=x[3];e.lap+=x[5];});});
+  const wks=Object.keys(W).sort(),R=wks.map(w=>{const e=W[w];return {w,n:e.n,book:Math.round(e.pb/e.n),occ:e.ps?Math.round(e.pb/e.ps*100):null,lap:Math.round(e.lap/e.n)};});
+  if(!R.length){$("#demnote").innerHTML="Belum cukup data.";return;}
+  const a=R[0],z=R[R.length-1],ch=a.book?Math.round((z.book-a.book)/a.book*100):null;
+  $("#demnote").innerHTML=`Supaya adil, cuma pakai <b>${panel.size} venue yang sama</b> (tercatat ≥80% hari kerja sejak ${fd(PANEL_FROM)}) — jadi naik-turunnya murni karena pemain, bukan karena jumlah venue yang tercatat berubah. ${SRC_LBL[fSrc]} · ${GMAP[fReg]}. Batang = rata-rata <b>slot prime terisi per hari kerja</b>, garis = okupansi prime. `+
+    (ch!=null?`Minggu ${fd(a.w)} → ${fd(z.w)}: slot prime terisi ${ch>0?"naik":"turun"} <b class="${ch>0?'up':'down'}">${Math.abs(ch)}%</b> (${a.book} → ${z.book} per hari), lapangan di panel tetap ±${z.lap}.`:"")+(z.n<5?` Minggu terakhir baru ${z.n} hari kerja.`:"");
+  chDem=new Chart($("#demand"),{data:{labels:R.map(r=>fd(r.w)),datasets:[
+    {type:"bar",label:"Slot prime terisi / hari",data:R.map(r=>r.book),backgroundColor:R.map((r,i)=>i===R.length-1&&r.n<5?"rgba(200,162,200,.45)":"#C8A2C8"),borderRadius:6,yAxisID:"y",order:2},
+    {type:"line",label:"Okupansi prime",data:R.map(r=>r.occ),borderColor:"#825D87",borderWidth:3,pointRadius:3.5,pointBackgroundColor:"#825D87",tension:.3,yAxisID:"y1",order:1}]},
+    options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
+      plugins:{tooltip:{callbacks:{title:it=>"Minggu "+fd(R[it[0].dataIndex].w)+" ("+R[it[0].dataIndex].n+" hari kerja)",label:c=>" "+c.dataset.label+": "+c.raw+(c.dataset.yAxisID==="y1"?"%":" slot")}}},
+      scales:{y:{beginAtZero:true,grid:{color:"#ececf0"},border:{display:false},ticks:{callback:v=>v>=1000?(v/1000).toFixed(1)+"rb":v}},y1:{position:"right",beginAtZero:true,max:100,grid:{display:false},border:{display:false},ticks:{callback:v=>v+"%"}},x:{grid:{display:false},ticks:{autoSkip:true,maxRotation:0}}}}});
+}
+
+// ---- peta harga vs okupansi (30 hari terakhir, ikut jenis hari) + tabel kelas/ukuran ----
+const quadPlugin={id:"quad",afterDatasetsDraw(c){const q=(c.options.plugins.quad||{});if(q.x==null)return;const {ctx,chartArea:A,scales:{x,y}}=c,px=x.getPixelForValue(q.x),py=y.getPixelForValue(q.y);
+  ctx.save();ctx.strokeStyle="rgba(110,110,115,.45)";ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(px,A.top);ctx.lineTo(px,A.bottom);ctx.moveTo(A.left,py);ctx.lineTo(A.right,py);ctx.stroke();
+  ctx.setLineDash([]);ctx.font="600 11px -apple-system,Inter,sans-serif";ctx.fillStyle="rgba(110,110,115,.75)";
+  ctx.textAlign="left";ctx.fillText("Murah & penuh",A.left+6,A.top+14);ctx.fillText("Murah & sepi",A.left+6,A.bottom-8);
+  ctx.textAlign="right";ctx.fillText("Mahal & penuh",A.right-6,A.top+14);ctx.fillText("Mahal & sepi",A.right-6,A.bottom-8);
+  c.data.datasets.forEach((d,i)=>{if(d.order!==0)return;c.getDatasetMeta(i).data.forEach((el,j)=>{const pt=d.data[j];ctx.font="700 12px -apple-system,Inter,sans-serif";ctx.textAlign="left";ctx.lineWidth=3;ctx.strokeStyle="#fff";const t=GNM[pt.k];ctx.strokeText(t,el.x+12,el.y+4);ctx.fillStyle="#5b3d60";ctx.fillText(t,el.x+12,el.y+4);});});
+  ctx.restore();}};
+function renderScatter(RR){
+  const tt=(RR.tier||[]),uk=(RR.ukuran||[]);
+  $("#t-tier tbody").innerHTML=tt.map(x=>`<tr><td>${x.tier}</td><td class="num">${x.venue}</td><td class="num hide-m">${x.lapangan??"–"}</td><td class="num"><b>${pctN(x.occ_prime)}</b></td><td class="num">${pctN(x.occ)}</td></tr>`).join("")||'<tr><td colspan="5" class="pill">—</td></tr>';
+  $("#t-uk tbody").innerHTML=uk.map(x=>`<tr><td>${x.ukuran} lapangan</td><td class="num">${x.venue}</td><td class="num"><b>${pctN(x.occ_prime)}</b></td></tr>`).join("")||'<tr><td colspan="3" class="pill">—</td></tr>';
+  if(!window.Chart)return; chSc&&chSc.destroy();
+  if(!VD){loadVD();return;}
+  const all=Object.keys(VD.d).sort(),t=new Date(all[all.length-1]+"T00:00:00");t.setDate(t.getDate()-29);const a=_iso(t),ds=all.filter(d=>d>=a&&dayOK(d));
+  const acc={};ds.forEach(d=>{const day=VD.d[d];for(const k in day){if(!inFilt(k))continue;const x=day[k];if(!x[2])continue;const e=acc[k]||(acc[k]={ps:0,pb:0,n:0,hp:[],lap:x[5]});e.ps+=x[2];e.pb+=x[3];e.n++;if(x[4])e.hp.push(x[4]);}});
+  const pts=Object.keys(acc).filter(k=>acc[k].n>=Math.min(3,ds.length)&&acc[k].hp.length).map(k=>({k,x:Math.round(med(acc[k].hp)),y:Math.round(acc[k].pb/acc[k].ps*100),lap:acc[k].lap,m:VD.v[k]}));
+  if(!pts.length){$("#scnote").innerHTML="Belum ada data.";return;}
+  const mx=Math.round(med(pts.map(p=>p.x))),my=Math.round(med(pts.map(p=>p.y))),xmax=Math.ceil(quant(pts.map(p=>p.x),.98)/50)*50;
+  const G=pts.filter(p=>KG[p.k]),O=pts.filter(p=>!KG[p.k]);
+  const sm=innerWidth<600,r=p=>sm?Math.max(2,Math.min(6,1.5+p.lap*.7)):Math.max(3,Math.min(11,2+p.lap*1.2));
+  const qd=p=>(p.x>mx?"Mahal":"Murah")+" & "+(p.y>my?"penuh":"sepi");
+  $("#scnote").innerHTML=`Tiap titik = 1 venue (${pts.length} venue, ${SRC_LBL[fSrc]} · ${GMAP[fReg]}, 30 hari terakhir, <b>${DLBL[dSel]}</b>). Kanan = lebih mahal, atas = lebih penuh (okupansi prime), besar titik = jumlah lapangan. Garis putus-putus = median harga (${mx}rb) &amp; median okupansi (${my}%). `+
+    (G.length?`Posisi GOAT: ${G.map(p=>`<b>${GNM[p.k]}</b> ${p.x}rb · ${p.y}% (${qd(p)})`).join(", ")}.`:"");
+  const ds2=[{label:"AYO",data:O.filter(p=>p.m.s==="ayo"),backgroundColor:"rgba(46,143,166,.35)",order:2},{label:"Courtside",data:O.filter(p=>p.m.s==="cs"),backgroundColor:"rgba(217,154,30,.4)",order:1},
+    {label:"★ GOAT",data:G,backgroundColor:"#825D87",borderColor:"#fff",borderWidth:2,order:0}].filter(d=>d.data.length);
+  ds2.forEach(d=>{d.pointRadius=d.data.map(p=>KG[p.k]?9:r(p));d.pointHoverRadius=d.data.map(p=>KG[p.k]?11:r(p)+2);});
+  chSc=new Chart($("#scatter"),{type:"scatter",data:{datasets:ds2},plugins:[quadPlugin],
+    options:{maintainAspectRatio:false,parsing:{xAxisKey:"x",yAxisKey:"y"},plugins:{quad:{x:mx,y:my},
+      tooltip:{callbacks:{label:c=>{const p=c.raw;return ` ${p.m.n} (${p.m.w||p.m.r}) · ${p.x}rb · prime ${p.y}% · ${p.lap} lap`;}}}},
+      scales:{x:{min:0,max:xmax,title:{display:true,text:"Harga prime per jam (ribu)",color:"#86868b"},grid:{color:"#f2f2f5"},ticks:{callback:v=>v+"rb"}},
+        y:{min:0,max:100,title:{display:true,text:"Okupansi prime",color:"#86868b"},grid:{color:"#f2f2f5"},ticks:{callback:v=>v+"%"}}}}});
+}
+
+// ---- perubahan harga: median harga prime 10 hari kerja terakhir vs 10 sebelumnya ----
+function priceChanges(){
+  const wd=Object.keys(VD.d).sort().filter(d=>!isWE(d)),A=wd.slice(-10),B=wd.slice(-20,-10);
+  const st=(ds,k)=>{const v=[];let ps=0,pb=0;ds.forEach(d=>{const x=VD.d[d][k];if(!x)return;if(x[4])v.push(x[4]);ps+=x[2];pb+=x[3];});return v.length>=3?{h:med(v),o:rp(pb,ps)}:null;};
+  const out=[];for(const k in VD.v){if(!inFilt(k))continue;const a=st(A,k),b=st(B,k);if(!a||!b||!b.h)continue;const ch=Math.round((a.h-b.h)/b.h*100);if(Math.abs(ch)>=10)out.push({k,now:Math.round(a.h),was:Math.round(b.h),ch,on:a.o,ob:b.o});}
+  return {list:out.sort((x,y)=>Math.abs(y.ch)-Math.abs(x.ch)),A,B};
+}
+function renderHarga(){
+  const tb=$("#t-harga tbody");
+  if(!VD){loadVD();tb.innerHTML='<tr><td colspan="4" class="pill">Memuat…</td></tr>';return;}
+  const {list,A,B}=priceChanges(),up=list.filter(x=>x.ch>0).length,dn=list.length-up;
+  $("#hnote").innerHTML=`Venue yang median harga prime-nya berubah ≥10%: <b>${A.length?rangeTxt(A[0],A[A.length-1]):"–"}</b> dibanding <b>${B.length?rangeTxt(B[0],B[B.length-1]):"–"}</b> (hari kerja). ${list.length} venue (${up} naik, ${dn} turun), ${SRC_LBL[fSrc]} · ${GMAP[fReg]}. Kolom okupansi = sebelum → sesudah, buat lihat efek perubahan harganya. Courtside baru masuk perbandingan setelah ±4 minggu data.`;
+  const sg=v=>`<span class="${v>0?'up':'down'}">${v>0?"+":""}${v}%</span>`;
+  tb.innerHTML=list.slice(0,15).map(x=>{const m=VD.v[x.k],d=(x.on!=null&&x.ob!=null)?x.on-x.ob:null;return `<tr class="${KG[x.k]?'goat':''}"><td>${KG[x.k]?'<span class="gstar">★ </span>':''}${esc(m.n)}<span class="vsub" style="display:block">${esc(m.w||m.r)} · ${m.s==="cs"?"Courtside":"AYO"}</span></td>
+    <td class="num">${x.was}rb → <b>${x.now}rb</b></td><td class="num">${sg(x.ch)}</td><td class="num">${pctN(x.ob)} → <b>${pctN(x.on)}</b>${d==null?"":` <span class="${d>0?'up':d<0?'down':''}" style="font-size:12px">(${d>0?"+":""}${d})</span>`}</td></tr>`;}).join("")||'<tr><td colspan="4" class="pill" style="padding:16px">Nggak ada perubahan harga ≥10% di periode ini.</td></tr>';
+  if(list.length>15)tb.innerHTML+=`<tr><td colspan="4" class="pill" style="padding:10px 14px">+${list.length-15} venue lain…</td></tr>`;
+}
+
+// ---- ringkasan cepat (bahasa sehari-hari) ----
+function renderQuick(){
+  const box=$("#quick");
+  if(!VD){loadVD();box.innerHTML='<div class="note">Memuat ringkasan…</div>';return;}
+  const days=Object.keys(VD.d).sort(),wd=days.filter(d=>!isWE(d)),L5=wd.slice(-5),P5=wd.slice(-10,-5);
+  const pres=ds=>{const S=new Set();ds.forEach(d=>Object.keys(VD.d[d]).forEach(k=>S.add(k)));return S;};
+  const sa=pres(L5),sb=pres(P5),panel=k=>sa.has(k)&&sb.has(k);
+  const occ=(ds,f)=>{let ps=0,pb=0;ds.forEach(d=>{const day=VD.d[d];for(const k in day){if(!f(k))continue;ps+=day[k][2];pb+=day[k][3];}});return ps?Math.round(pb/ps*100):null;};
+  const b=t=>`<b>${t}</b>`,dl=(a,c)=>{if(a==null||c==null)return "";const d=a-c;return ` <span class="${d>0?'up':d<0?'down':''}">(${d>0?"+":""}${d} poin)</span>`;};
+  const scope=`${SRC_LBL[fSrc]} · ${GMAP[fReg]}`,pts=[];
+  const mN=occ(L5,k=>inFilt(k)&&panel(k)),mP=occ(P5,k=>inFilt(k)&&panel(k));
+  pts.push(`<b>Pasar minggu ini:</b> okupansi prime 5 hari kerja terakhir (${rangeTxt(L5[0],L5[L5.length-1])}) ${b(mN+"%")} vs 5 hari kerja sebelumnya ${mP}%${dl(mN,mP)}.`);
+  const we=days.slice(-7).filter(isWE),weO=occ(we,inFilt),wkO=occ(days.slice(-7).filter(d=>!isWE(d)),inFilt);
+  if(we.length&&weO!=null)pts.push(`<b>Akhir pekan vs hari kerja</b> (7 hari terakhir): prime akhir pekan ${b(weO+"%")} vs hari kerja ${wkO}%. Jam ramai akhir pekan kemungkinan beda — cek bagian Okupansi per jam.`);
+  // GOAT
+  const gl=Object.keys(GNM).map(k=>{const m=VD.v[k];if(!m)return null;const n=occ(L5,x=>x===k),p=occ(P5,x=>x===k);
+    const peers={};L5.forEach(d=>{const day=VD.d[d];for(const x in day){const mm=VD.v[x];if(!mm||mm.s!=="ayo"||mm.w!==m.w||!day[x][2])continue;const e=peers[x]||(peers[x]=[0,0,0]);e[0]+=day[x][2];e[1]+=day[x][3];e[2]++;}});
+    const vals=Object.entries(peers).filter(([x,e])=>e[2]>=3).map(([x,e])=>[x,e[1]/e[0]*100]).sort((a,c)=>c[1]-a[1]);const rk=vals.findIndex(v=>v[0]===k)+1;
+    return `${GNM[k]} ${b((n??"–")+"%")}${dl(n,p)}${rk?`, #${rk} dari ${vals.length} di ${esc(m.w)}`:""}`;}).filter(Boolean);
+  pts.push(`<b>GOAT</b> (prime, 5 hari kerja terakhir vs sebelumnya): ${gl.join(" · ")}.`);
+  // permintaan bulanan panel
+  const mon=D.date.slice(0,7),pm=(()=>{const t=new Date(D.date.slice(0,8)+"01T00:00:00");t.setMonth(t.getMonth()-1);return _iso(t).slice(0,7);})();
+  const wm=wd.filter(d=>d.startsWith(mon)),wp=wd.filter(d=>d.startsWith(pm)),cnt={};
+  [...wm,...wp].forEach(d=>{for(const k in VD.d[d])cnt[k]=(cnt[k]||0)+1;});
+  const pnl=k=>cnt[k]>=(wm.length+wp.length)*0.8&&inFilt(k),bk=ds=>{let s=0;ds.forEach(d=>{const day=VD.d[d];for(const k in day)if(pnl(k))s+=day[k][3];});return ds.length?s/ds.length:null;};
+  const bm=bk(wm),bp=bk(wp);
+  if(bm&&bp){const ch=Math.round((bm-bp)/bp*100);pts.push(`<b>Permintaan:</b> slot prime terisi per hari kerja bulan ini ${ch>0?"naik":"turun"} ${b(Math.abs(ch)+"%")} dibanding bulan lalu (venue yang sama, ${Math.round(bm)} vs ${Math.round(bp)} slot/hari)${ch<=-5?" — pasar sedang melambat, wajar kalau okupansi GOAT ikut turun.":ch>=5?" — pasar sedang tumbuh.":"."}`);}
+  const pc=priceChanges().list,up=pc.filter(x=>x.ch>0).length;
+  pts.push(`<b>Harga:</b> ${pc.length?`${pc.length} venue ubah harga prime ≥10% dalam 2 minggu terakhir (${up} naik, ${pc.length-up} turun) — detail di bagian Perubahan harga.`:"tidak ada venue yang ubah harga prime ≥10% dalam 2 minggu terakhir."}`);
+  const S=D.status||{};
+  pts.push(`<b>Pasokan (AYO):</b> ${(S.belum_buka||[]).length} venue coming soon, ${(S.tutup||[]).length} indikasi tutup, ${(S.pantau||[]).length} perlu dipantau — detail di Status venue.`);
+  box.innerHTML=`<div class="kh">Ringkasan · ${scope} · data s/d ${fd(D.date)}</div><ul>${pts.map(x=>`<li>${x}</li>`).join("")}</ul><div class="kc">Okupansi = slot terisi ÷ slot tersedia, ditimbang per slot; "venue yang sama" dipakai supaya angka nggak naik-turun karena venue baru masuk data (mis. Courtside mulai 16/12).</div>`;
+}
+
 const KG={a3255:"Cibis",a859:"Bintaro",a2513:"Bandung"}, KMAX=8;
 const KCOL=["#2E8FA6","#D99A1E","#4F9D69","#D0605E","#3D6FB6","#B48EB7","#8C6D3F","#6E6E73"];
 let kGoat="a3255", kPer="30", kList={}, chK=null, kSel=-1;
@@ -913,12 +1038,13 @@ function renderAll(){
     renderStamp();return;
   }
   // precompute weighted fields (pakai occ sbg proxy; slots tak tersimpan per venue di tabel ringkas)
-  renderStamp();renderKPI();renderRekap();renderGOAT();renderPerubahan();renderPeriode();renderMeta();renderRank();renderStatus();renderOverlap();renderTable();renderMetod();renderCharts();renderGoatTrend();renderKomp();
+  renderStamp();renderKPI();renderRekap();renderGOAT();renderQuick();renderPeriode();renderMeta();renderRank();renderStatus();renderTable();renderHarga();renderMetod();renderCharts();renderGoatTrend();renderKomp();
 }
 
-$("#f-src").addEventListener("click",e=>{if(e.target.dataset.v){fSrc=e.target.dataset.v;$$("#f-src button").forEach(b=>b.classList.toggle("on",b===e.target));renderKPI();renderRekap();renderTable();renderCharts();}});
-$("#f-reg").addEventListener("click",e=>{if(e.target.dataset.v){fReg=e.target.dataset.v;$$("#f-reg button").forEach(b=>b.classList.toggle("on",b===e.target));renderKPI();renderTable();renderCharts();}});
+$("#f-src").addEventListener("click",e=>{if(e.target.dataset.v){fSrc=e.target.dataset.v;$$("#f-src button").forEach(b=>b.classList.toggle("on",b===e.target));renderKPI();renderRekap();renderTable();renderCharts();renderQuick();renderHarga();}});
+$("#f-reg").addEventListener("click",e=>{if(e.target.dataset.v){fReg=e.target.dataset.v;$$("#f-reg button").forEach(b=>b.classList.toggle("on",b===e.target));renderKPI();renderTable();renderCharts();renderQuick();renderHarga();}});
 $("#g-sel").addEventListener("click",e=>{if(e.target.dataset.v){gSel=e.target.dataset.v;$$("#g-sel button").forEach(b=>b.classList.toggle("on",b===e.target));renderGoatTrend();}});
+$("#g-mode").addEventListener("click",e=>{if(e.target.dataset.v){gMode=e.target.dataset.v;$$("#g-mode button").forEach(b=>b.classList.toggle("on",b===e.target));renderGoatTrend();}});
 $("#p-sel").addEventListener("click",e=>{if(e.target.dataset.p){pSel=e.target.dataset.p;$$("#p-sel button").forEach(b=>b.classList.toggle("on",b===e.target));
   const dp=$("#p-date"); dp.style.display=pSel==="date"?"block":"none"; if(pSel==="date"&&!dp.value)dp.value=D.date;
   const pr=$("#p-range"); pr.style.display=pSel==="range"?"flex":"none";
@@ -926,7 +1052,7 @@ $("#p-sel").addEventListener("click",e=>{if(e.target.dataset.p){pSel=e.target.da
   renderPeriode();renderTable();}});
 ["#p-date","#p-from","#p-to"].forEach(id=>{const el=$(id);el.min=(D.meta||{}).ayo_start||"";el.max=D.date||"";el.addEventListener("change",()=>{renderPeriode();renderTable();});});
 kInit();
-$("#f-day").addEventListener("click",e=>{const bt=e.target.closest("button");if(!bt)return;dSel=bt.dataset.v;$$("#f-day button").forEach(b=>b.classList.toggle("on",b===bt));renderPeriode();renderTable();renderRank();renderKomp();renderJam();});
+$("#f-day").addEventListener("click",e=>{const bt=e.target.closest("button");if(!bt)return;dSel=bt.dataset.v;$$("#f-day button").forEach(b=>b.classList.toggle("on",b===bt));renderPeriode();renderTable();renderRank();renderKomp();renderJam();renderScatter(RK(fSrc,fReg)||{});});
 $("#j-scope").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;jScope=v;$$("#j-scope button").forEach(b=>b.classList.toggle("on",b===e.target));renderJam();});
 $("#j-per").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;jPer=v;$$("#j-per button").forEach(b=>b.classList.toggle("on",b===e.target));renderJam();});
 $("#r-per").addEventListener("click",e=>{const v=e.target.dataset.v;if(!v)return;rPer=v;$$("#r-per button").forEach(b=>b.classList.toggle("on",b===e.target));renderRank();});

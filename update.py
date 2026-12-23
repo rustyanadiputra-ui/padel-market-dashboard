@@ -28,6 +28,8 @@ import time
 import urllib.error
 import urllib.request
 
+from wilayah import REG_OF, REGIONS, UTAMA, bucket, cs_kota
+
 BASE = pathlib.Path(__file__).resolve().parent
 DATA = BASE / "data"
 DATA.mkdir(exist_ok=True)
@@ -56,16 +58,6 @@ def getj(url, headers, timeout=30):
 def clean(s, n=80):
     s = re.sub(r"[\x00-\x1f]", " ", (s or "").strip())
     return s[:n]
-
-def bucket(region):
-    r = (region or "").lower()
-    if "bandung" in r or "cimahi" in r:
-        return "Bandung"
-    if "tangsel" in r or "tangerang" in r:
-        return "Tangsel"
-    if "jakarta" in r:
-        return "Jakarta"
-    return "Lainnya" if r else ""   # AYO se-Indonesia sejak 23 Des 2026, sama dengan Courtside
 
 STOP = {"padel", "arena", "court", "courts", "sport", "sports", "club", "the", "by",
         "and", "dan", "lapangan", "id", "indonesia", "center", "centre", "gor", "co",
@@ -167,29 +159,18 @@ def scrape_ayo(date, master):
 
 # ---------- Courtside ----------
 
-def cs_region(city):
-    """Courtside kini mencakup seluruh Indonesia; di luar 3 wilayah -> 'Lainnya'."""
-    c = (city or "").lower()
-    if "bandung" in c or "cimahi" in c:
-        return "Bandung"
-    if "tangerang" in c:            # South Tangerang / Tangerang -> Tangsel
-        return "Tangsel"
-    if "jakarta" in c:
-        return "Jakarta"
-    return "Lainnya"
-
 def cs_list():
     out, page = [], 1
     while True:
         j = getj(f"https://api.courtside.id/api/landing/clubs?per_page=100&page={page}", H_CS)
         for v in j.get("data", []):
-            city = (v.get("city") or "").lower()
-            bk = cs_region(city)
+            kota = cs_kota(v.get("address"), v.get("city"))
+            bk = bucket(kota) or "Lainnya"
             m = re.search(r"mitra/([0-9a-f-]{36})", (v.get("thumbnail") or "") + (v.get("icon") or ""))
             if not m:
                 continue
             out.append({"name": clean(v.get("name")), "region": bk, "mitra": m.group(1),
-                        "city": clean(v.get("city")), "soon": 1 if v.get("is_coming_soon") else 0})
+                        "city": kota or clean(v.get("city")), "soon": 1 if v.get("is_coming_soon") else 0})
         meta = j.get("meta") or {}
         if page >= meta.get("last_page", page):
             break
@@ -308,8 +289,8 @@ def dedup(ayo_rows, cs_rows):
         for kc, c in cs_by_reg.get(a["region"], []):
             if c["source"] == "both":
                 continue
-            # 'Lainnya' = se-Indonesia: nama sama di kota beda (Rock Padel Manado vs Tasikmalaya) bukan venue yang sama
-            if a["region"] == "Lainnya" and (not a.get("city") or kota_inti(a["city"]) != kota_inti(c.get("city"))):
+            # di luar 3 wilayah utama: nama sama di kota beda (Rock Padel Manado vs Tasikmalaya) bukan venue yang sama
+            if a["region"] not in UTAMA and (not a.get("city") or kota_inti(a["city"]) != kota_inti(c.get("city"))):
                 continue
             if ka == kc:
                 a["source"] = "both"; c["source"] = "both"
@@ -418,6 +399,7 @@ def compute_status(hist):
 VD_PATH = DATA / "venue_days.json"
 JD_PATH = DATA / "jam_days.json"   # okupansi PER JAM tiap hari (mulai 23 Des 2026), dipakai grafik jam ramai hari kerja vs akhir pekan
 GOAT_KEYS = ("a3255", "a859", "a2513")
+KOTA_MIN = 8                             # data per jam per kota disimpan kalau venuenya minimal segini
 FW_PATH = DATA / "forward.json"          # booking ke depan: ringkasan per snapshot (per wilayah + GOAT), mulai 23 Des 2026
 FWL_PATH = DATA / "forward_latest.json"  # booking ke depan per venue, snapshot terakhir saja
 FW_DAYS = 7
@@ -426,7 +408,7 @@ def scrape_forward(date, master):
     """Snapshot pagi: seberapa penuh H+1..H+7 SUDAH terisi saat ini (AYO saja; Courtside nge-rate-limit).
     Hasil: {vid: {offset: [slot, terisi, slot_prime, prime_terisi]}}."""
     base = datetime.date.fromisoformat(date)
-    ids = [int(v) for v in master if bucket(master[v][1]) not in ("", "Lainnya")]   # luar 3 wilayah dilewati: kebanyakan panggilan
+    ids = [int(v) for v in master if bucket(master[v][1]) in UTAMA]   # luar 3 wilayah dilewati: kebanyakan panggilan
     jobs = [(vid, d) for d in range(1, FW_DAYS + 1) for vid in ids]
     out, fail = {}, 0
     t0 = time.time()
@@ -469,8 +451,17 @@ def jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite):
     def add(dst, bh):
         for h, (t, b) in (bh or {}).items():
             e = dst.setdefault(str(int(h)), [0, 0]); e[0] += t; e[1] += b
+    # per kota: cuma kota dengan >= KOTA_MIN venue, biar filenya nggak membengkak
+    n = {}
+    for vid, r in (ayo_raw or {}).items():
+        if r and r.get("slots", 0) > 0 and str(vid) in master:
+            n[master[str(vid)][1]] = n.get(master[str(vid)][1], 0) + 1
+    for v, r in (cs_res or {}).values():
+        if r and r.get("slots", 0) > 0:
+            n[v.get("city")] = n.get(v.get("city"), 0) + 1
+    besar = {k for k, x in n.items() if x >= KOTA_MIN and k in REG_OF}
     if ayo_raw:
-        a, g = {}, {}
+        a, g, ak = {}, {}, {}
         for vid, r in ayo_raw.items():
             if not r or r.get("slots", 0) <= 0 or str(vid) not in master:
                 continue
@@ -478,29 +469,34 @@ def jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite):
             if not bk:
                 continue
             add(a.setdefault(bk, {}), r.get("byhour"))
+            if master[str(vid)][1] in besar:
+                add(ak.setdefault(master[str(vid)][1], {}), r.get("byhour"))
             key = "a%d" % int(vid)
             if key in GOAT_KEYS:
                 add(g.setdefault(key, {}), r.get("byhour"))
-        day["ayo"] = a; day["g"] = g
+        day["ayo"] = a; day["g"] = g; day["ayo_k"] = ak
     if cs_res:
         dup = {c.get("key") for c in (cs_rows or []) if c.get("source") == "both"}
-        c, cd = {}, {}
+        c, cd, ck, cdk = {}, {}, {}, {}
         for mitra, (v, r) in cs_res.items():
             if not r or r.get("slots", 0) <= 0:
                 continue
             add(c.setdefault(v["region"], {}), r.get("byhour"))
+            if v.get("city") in besar:
+                add(ck.setdefault(v["city"], {}), r.get("byhour"))
+                if "c" + mitra in dup:
+                    add(cdk.setdefault(v["city"], {}), r.get("byhour"))
             if "c" + mitra in dup:
                 add(cd.setdefault(v["region"], {}), r.get("byhour"))
-        day["cs"] = c; day["csd"] = cd
+        day["cs"] = c; day["csd"] = cd; day["cs_k"] = ck; day["csd_k"] = cdk
     if not day:
         return
     jd[date] = day
     jd = {d: jd[d] for d in sorted(jd)[-400:]}
     JD_PATH.write_text("{\n" + ",\n".join(json.dumps(d) + ":" + json.dumps(x, separators=(",", ":")) for d, x in sorted(jd.items())) + "}\n",
                        encoding="utf-8")
-GRUP = {"Semua wilayah": ("Jakarta", "Tangsel", "Bandung", "Lainnya"),
-        "Jakarta & Tangsel": ("Jakarta", "Tangsel"), "Jakarta": ("Jakarta",),
-        "Tangsel": ("Tangsel",), "Bandung Raya": ("Bandung",), "Lainnya": ("Lainnya",)}
+GRUP = {"Semua wilayah": tuple(REGIONS), "Jakarta & Tangsel": ("Jakarta", "Tangsel"), "Bandung Raya": ("Bandung",),
+        **{rg: (rg,) for rg in REGIONS if rg != "Bandung"}}
 UK_ORDER = ["1", "2", "3", "4", "5–6", "7+"]
 TIER_ORDER = ["< 150rb", "150–199rb", "200–249rb", "250–299rb", "300–399rb", "≥ 400rb"]
 # GOAT: (nama pendek, wilayah pembanding skor, wilayah pasar grafik harian)
@@ -563,6 +559,13 @@ def vd_record(vd, date, ayo_raw, master, cs_res, overwrite):
     keep = sorted(vd["d"])[-400:]
     vd["d"] = {d: vd["d"][d] for d in keep}
     return True
+
+def rapikan_wilayah(vd):
+    """Samakan label kota & wilayah di data lama (Courtside dulu pakai 'South Jakarta', wilayah dulu cuma 4)."""
+    for m in vd["v"].values():
+        if m.get("w") not in REG_OF and m["s"] == "cs":
+            m["w"] = cs_kota("", m.get("w")) or m.get("w", "")
+        m["r"] = bucket(m.get("w")) or "Lainnya"
 
 def write_vd(vd):
     VD_PATH.write_text("{\"v\":" + json.dumps(vd["v"], ensure_ascii=False, separators=(",", ":")) + ",\n\"d\":{\n" +
@@ -700,7 +703,7 @@ def daily_vd(vd):
         for s, ks in K.items():
             o, p, n = agg(ks)
             rec["occ"][s] = o if n else None; rec["prime"][s] = p if n else None; rec["venue"][s] = n
-        for rg in ("Jakarta", "Tangsel", "Bandung", "Lainnya"):
+        for rg in REGIONS:
             o, p, n = agg({k for k in K["semua"] if V[k].get("r") == rg})
             if n:
                 rec["occ_region"][rg] = o; rec["prime_region"][rg] = p
@@ -792,6 +795,7 @@ def build_data(date):
             if m is not None:
                 if c["source"] == "both": m["dup"] = 1
                 else: m.pop("dup", None)
+    rapikan_wilayah(vd)
     write_vd(vd)
     health_log(date, "pagi" if not late else "telat (tidak menimpa)", ayo_raw, cs_res, master)
     try:
@@ -812,7 +816,7 @@ def build_data(date):
     for r in all_rows:
         r["harga_prime"] = r["price_prime"]
 
-    regions = ["Jakarta", "Tangsel", "Bandung", "Lainnya"]
+    regions = REGIONS
     sources = {"semua": all_rows,
                "ayo": [r for r in all_rows if r["source"] in ("ayo", "both")],
                "courtside": [r for r in all_rows if r["source"] in ("courtside", "both")]}
@@ -866,7 +870,7 @@ def build_data(date):
         e = pv.get(k)
         if not e: return None
         return round(e["b"] / e["s"] * 100) if f == "o" and e["s"] else (round(e["pb"] / e["ps"] * 100) if f == "p" and e["ps"] else None)
-    venue_table = sorted([{"name": r["name"], "key": r.get("key"), "region": r["region"], "src": r["source"],
+    venue_table = sorted([{"name": r["name"], "key": r.get("key"), "region": r["region"], "city": r.get("city", ""), "src": r["source"],
                            "courts": r["courts"], "occ": r["occ"], "occ_prime": r["occ_prime"],
                            "o_avg": avg_of(r.get("key"), "o"), "p_avg": avg_of(r.get("key"), "p"),
                            "hari": pv[r["key"]]["n"] if r.get("key") in pv else 0,
@@ -1006,7 +1010,7 @@ def build_sore(date):
         return (round(pb / ps * 100) if ps else None), (round(qb / qs * 100) if qs else None)
     for s_ in ("semua", "ayo", "courtside"):
         out["prime"][s_], out["prime_pagi"][s_] = agg(keys_for(V, s_))
-    for rg in ("Jakarta", "Tangsel", "Bandung", "Lainnya"):
+    for rg in REGIONS:
         a, b = agg({k for k in keys_for(V, "semua") if V[k].get("r") == rg})
         if a is not None:
             out["region"][rg] = [a, b]

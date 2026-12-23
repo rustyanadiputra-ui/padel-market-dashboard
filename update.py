@@ -65,7 +65,7 @@ def bucket(region):
         return "Tangsel"
     if "jakarta" in r:
         return "Jakarta"
-    return ""
+    return "Lainnya" if r else ""   # AYO se-Indonesia sejak 23 Des 2026, sama dengan Courtside
 
 STOP = {"padel", "arena", "court", "courts", "sport", "sports", "club", "the", "by",
         "and", "dan", "lapangan", "id", "indonesia", "center", "centre", "gor", "co",
@@ -160,7 +160,7 @@ def scrape_ayo(date, master):
             "occ": round(r["booked"] / r["slots"] * 100) if r["slots"] else 0,
             "occ_prime": round(r["prime_booked"] / r["prime_slots"] * 100) if r["prime_slots"] else 0,
             "price_prime": r["price_prime"], "price_siang": r["price_siang"],
-            "is_goat": 1 if vid in GOAT_AYO else 0, "aid": vid, "key": "a%d" % vid,
+            "is_goat": 1 if vid in GOAT_AYO else 0, "city": rg, "aid": vid, "key": "a%d" % vid,
         })
     ok = sum(1 for r in out.values() if r is not None)
     return rows, ok, len(ids), out
@@ -267,7 +267,7 @@ def scrape_cs(date):
             "occ": round(r["booked"] / r["slots"] * 100) if r["slots"] else 0,
             "occ_prime": round(r["prime_booked"] / r["prime_slots"] * 100) if r["prime_slots"] else 0,
             "price_prime": r["price_prime"], "price_siang": r["price_siang"],
-            "is_goat": 0, "key": "c" + mitra,
+            "is_goat": 0, "city": v.get("city", ""), "key": "c" + mitra,
         })
     return rows, ok, len(venues), cs_hours, res
 
@@ -289,6 +289,10 @@ GENERIC = {"social", "signature", "reserve", "lifestyle", "premier", "premiere",
            "wellness", "hub", "pro", "dome", "prime", "grande", "clubhouse", "simulator",
            "capital", "golf", "resort", "family", "community", "space", "arena", "field"}
 
+def kota_inti(c):
+    """'Kota Depok' / 'Depok' / 'Kab Bogor' / 'Bogor Regency' -> nama kota saja."""
+    return re.sub(r"\b(kota|kabupaten|kab|city|regency)\b|[^a-z ]", " ", (c or "").lower()).split()
+
 def dedup(ayo_rows, cs_rows):
     """Gabung AYO<->Courtside hanya kalau nama lengkapnya (termasuk area, setelah buang
     kata umum seperti 'padel/court/club') SAMA PERSIS. Sangat konservatif: cabang beda
@@ -303,6 +307,9 @@ def dedup(ayo_rows, cs_rows):
             continue
         for kc, c in cs_by_reg.get(a["region"], []):
             if c["source"] == "both":
+                continue
+            # 'Lainnya' = se-Indonesia: nama sama di kota beda (Rock Padel Manado vs Tasikmalaya) bukan venue yang sama
+            if a["region"] == "Lainnya" and (not a.get("city") or kota_inti(a["city"]) != kota_inti(c.get("city"))):
                 continue
             if ka == kc:
                 a["source"] = "both"; c["source"] = "both"
@@ -419,7 +426,7 @@ def scrape_forward(date, master):
     """Snapshot pagi: seberapa penuh H+1..H+7 SUDAH terisi saat ini (AYO saja; Courtside nge-rate-limit).
     Hasil: {vid: {offset: [slot, terisi, slot_prime, prime_terisi]}}."""
     base = datetime.date.fromisoformat(date)
-    ids = [int(v) for v in master if bucket(master[v][1])]
+    ids = [int(v) for v in master if bucket(master[v][1]) not in ("", "Lainnya")]   # luar 3 wilayah dilewati: kebanyakan panggilan
     jobs = [(vid, d) for d in range(1, FW_DAYS + 1) for vid in ids]
     out, fail = {}, 0
     t0 = time.time()

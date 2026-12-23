@@ -67,50 +67,67 @@ def norm(s):
     s = re.sub(r"[^a-z0-9 ]", " ", (s or "").lower())
     return [t for t in s.split() if t and t not in STOP]
 
-def avg_k(vals):
-    return round(sum(vals) / len(vals) / 1000) if vals else 0
+def bulat(x):
+    """13.0 -> 13, 13.5 tetap 13.5 (satuan slot = 1 jam, jadi slot 30 menit = 0.5)."""
+    x = round(x, 2)
+    return int(x) if x == int(x) else x
 
-def byhour(slots, hrfn, bookedfn):
-    """{jam: [total_slot, terisi]} untuk jam 6..23."""
-    d = {}
-    for s in slots:
-        try:
-            h = hrfn(s)
-        except Exception:
-            continue
-        if h < 6 or h > 23:
-            continue
-        e = d.setdefault(h, [0, 0]); e[0] += 1
-        if bookedfn(s):
-            e[1] += 1
-    return d
+def harga_jam(xs):
+    """Harga rata-rata PER JAM dalam ribuan dari [(harga per jam, lama jam)]."""
+    xs = [(p, w) for p, w in xs if p]
+    return round(sum(p * w for p, w in xs) / sum(w for _, w in xs) / 1000) if xs else 0
+
+def hitung(S):
+    """Ringkas daftar slot [(jam mulai, lama dalam jam, terisi, harga per jam)] jadi angka venue.
+    Satuan = jam: slot 60 menit = 1, 30 menit = 0.5, 2 jam = 2, supaya venue dengan panjang slot
+    berbeda bobotnya setara. Prime = jam mulai 17-21."""
+    j = lambda xs: bulat(sum(w for _, w, _, _ in xs))
+    prime = [s for s in S if 17 <= s[0] < 22]
+    siang = [s for s in S if 6 <= s[0] < 17]
+    bh = {}
+    for m, w, t, _ in S:              # slot 2 jam dibagi ke tiap jam yang dipakai
+        x = m
+        while x < m + w - 1e-9:
+            u = min(int(x) + 1, m + w) - x
+            if 6 <= int(x) <= 23:
+                e = bh.setdefault(int(x), [0, 0]); e[0] += u; e[1] += u if t else 0
+            x += u
+    return {"slots": j(S), "booked": j([s for s in S if s[2]]),
+            "prime_slots": j(prime), "prime_booked": j([s for s in prime if s[2]]),
+            "siang_slots": j(siang), "siang_booked": j([s for s in siang if s[2]]),
+            "price_prime": harga_jam([(p, w) for _, w, _, p in prime]),
+            "price_siang": harga_jam([(p, w) for _, w, _, p in siang]),
+            "price_all": harga_jam([(p, w) for _, w, _, p in S]),
+            "byhour": {h: [bulat(a), bulat(b)] for h, (a, b) in sorted(bh.items())}}
 
 # ---------- AYO ----------
+
+def ayo_jam(s):
+    """(jam mulai, lama dalam jam) satu slot AYO. Slot AYO bisa 30 menit, 1 jam, atau 2 jam."""
+    mn = lambda t: int(str(t)[:2]) * 60 + int(str(t)[3:5])
+    a = mn(s["start_time"])
+    try:
+        d = (mn(s["end_time"]) - a) % 1440 or 1440
+    except Exception:
+        d = 60
+    return a / 60, (d if d <= 240 else 60) / 60
 
 def ayo_one(vid, date):
     for k in range(3):
         try:
             time.sleep(THROTTLE)
             j = getj(f"https://ayo.co.id/venues-ajax/op-times-and-fields?venue_id={vid}&date={date}", H_AYO, timeout=12)
+            # lapangan yang dihitung cuma yang punya slot (AYO juga mendaftar lapangan nonaktif / nama dobel)
             F = [f for f in (j.get("fields") or []) if f.get("sport_id") == 12]
-            S = [s for f in F for s in (f.get("slots") or []) if s.get("price", 0) < 3_000_000]
-            if not S and k == 0:
+            F = [[s for s in (f.get("slots") or []) if (s.get("price") or 0) < 3_000_000] for f in F]
+            F = [x for x in F if x]
+            if not F and k == 0:
                 time.sleep(0.8); continue
-            hr = lambda s: int(str(s["start_time"])[:2])
-            booked = [s for s in S if not s["is_available"]]
-            prime = [s for s in S if 17 <= hr(s) <= 21]
-            siang = [s for s in S if 6 <= hr(s) <= 16]
-            op = j.get("op_time") or {}
-            return {
-                "courts": len(F), "slots": len(S), "booked": len(booked),
-                "prime_slots": len(prime), "prime_booked": sum(1 for s in prime if not s["is_available"]),
-                "siang_slots": len(siang), "siang_booked": sum(1 for s in siang if not s["is_available"]),
-                "price_prime": avg_k([s["price"] for s in prime]),
-                "price_siang": avg_k([s["price"] for s in siang]),
-                "price_all": avg_k([s["price"] for s in S]),
-                "is_open": 1 if op.get("is_open") else 0,
-                "byhour": byhour(S, hr, lambda s: not s["is_available"]),
-            }
+            S = []
+            for s in (s for x in F for s in x):
+                m0, w = ayo_jam(s)
+                S.append((m0, w, not s["is_available"], (s.get("price") or 0) / w))   # harga AYO = per slot
+            return {**hitung(S), "courts": len(F), "is_open": 1 if (j.get("op_time") or {}).get("is_open") else 0}
         except Exception:
             time.sleep(0.6 * (k + 1))
     return None  # gagal
@@ -149,6 +166,7 @@ def scrape_ayo(date, master):
         rows.append({
             "name": nm, "region": bk, "source": "ayo",
             "courts": r["courts"], "slots": r["slots"], "booked": r["booked"],
+            "ps": r["prime_slots"], "pb": r["prime_booked"],
             "occ": round(r["booked"] / r["slots"] * 100) if r["slots"] else 0,
             "occ_prime": round(r["prime_booked"] / r["prime_slots"] * 100) if r["prime_slots"] else 0,
             "price_prime": r["price_prime"], "price_siang": r["price_siang"],
@@ -159,6 +177,18 @@ def scrape_ayo(date, master):
 
 # ---------- Courtside ----------
 
+def cs_padel(nama, olahraga=()):
+    """Apakah lapangan Courtside ini lapangan padel? Banyak klub juga menyewakan meja mahjong,
+    pickleball, tenis, badminton, atau studio lewat jadwal yang sama; itu tidak boleh ikut dihitung."""
+    n = (nama or "").lower()
+    if "mahjong" in n or re.search(r"[\u3400-\u9fff]", n):     # meja mahjong kadang cuma ditulis huruf Mandarin
+        return False
+    if olahraga and "Padel" not in olahraga:                  # klub khusus olahraga lain
+        return False
+    if "padel" in n:
+        return True
+    return not re.search(r"pickle|tennis|tenis|badminton|bulu ?tangkis|table|meja|studio|main hall|futsal|basket|squash|recovery area", n)
+
 def cs_list():
     out, page = [], 1
     while True:
@@ -167,10 +197,12 @@ def cs_list():
             kota = cs_kota(v.get("address"), v.get("city"))
             bk = bucket(kota) or "Lainnya"
             m = re.search(r"mitra/([0-9a-f-]{36})", (v.get("thumbnail") or "") + (v.get("icon") or ""))
-            if not m:
+            olahraga = [x.get("name") for x in (v.get("sport_types") or []) if x.get("name")]
+            if not m or (olahraga and "Padel" not in olahraga):   # mis. klub khusus mahjong
                 continue
             out.append({"name": clean(v.get("name")), "region": bk, "mitra": m.group(1),
-                        "city": kota or clean(v.get("city")), "soon": 1 if v.get("is_coming_soon") else 0})
+                        "city": kota or clean(v.get("city")), "soon": 1 if v.get("is_coming_soon") else 0,
+                        "sport": olahraga})
         meta = j.get("meta") or {}
         if page >= meta.get("last_page", page):
             break
@@ -178,27 +210,23 @@ def cs_list():
         time.sleep(0.15)
     return out
 
-def cs_grid(mitra, date):
+def cs_grid(mitra, date, olahraga=()):
     for k in range(3):
         try:
             time.sleep(THROTTLE)
             g = getj(f"https://courtside.id/api/booking/grid?mitra_id={mitra}&date={date}", H_CS, timeout=15)
-            courts = g.get("courts") or []
-            slots = [s for c in courts for s in (c.get("slots") or []) if not s.get("disabled")]
-            if not slots and k == 0:
+            semua = [(c, [s for s in (c.get("slots") or []) if not s.get("disabled")]) for c in g.get("courts") or []]
+            semua = [(c, x) for c, x in semua if x]
+            if not semua and k == 0:
                 time.sleep(0.7); continue
-            hr = lambda s: int(str(s["time"]).split(".")[0].split(":")[0])
-            booked = [s for s in slots if not s.get("available")]
-            prime = [s for s in slots if 17 <= hr(s) <= 21]
-            siang = [s for s in slots if 6 <= hr(s) <= 16]
-            return {
-                "courts": len(courts), "slots": len(slots), "booked": len(booked),
-                "prime_slots": len(prime), "prime_booked": sum(1 for s in prime if not s.get("available")),
-                "price_prime": avg_k([s["price"] for s in prime]),
-                "price_siang": avg_k([s["price"] for s in siang]),
-                "closed": 1 if g.get("closed") else 0,
-                "byhour": byhour(slots, hr, lambda s: not s.get("available")),
-            }
+            C = [x for c, x in semua if cs_padel(c.get("name"), olahraga)]
+            w = (g.get("step") or 60) / 60          # 30 = jadwal per setengah jam; harga Courtside selalu per jam
+            S = []
+            for s in (s for x in C for s in x):
+                t = re.split(r"[.:]", str(s["time"]))
+                S.append((int(t[0]) + (int(t[1]) if len(t) > 1 else 0) / 60, w, not s.get("available"), s.get("price") or 0))
+            return {**hitung(S), "courts": len(C), "closed": 1 if g.get("closed") else 0,
+                    "bukan_padel": len(semua) - len(C)}
         except urllib.error.HTTPError as e:
             if e.code == 404:   # venue terdaftar tapi nggak punya halaman booking: bukan gagal scrape
                 return {"courts": 0, "slots": 0, "booked": 0, "prime_slots": 0, "prime_booked": 0,
@@ -213,12 +241,12 @@ def scrape_cs(date):
     res = {v["mitra"]: (v, None) for v in venues if v.get("soon")}   # coming soon: nggak punya jadwal
     todo = [v for v in venues if not v.get("soon")]
     with cf.ThreadPoolExecutor(WORKERS) as ex:
-        for v, r in zip(todo, ex.map(lambda x: cs_grid(x["mitra"], date), todo)):
+        for v, r in zip(todo, ex.map(lambda x: cs_grid(x["mitra"], date, x["sport"]), todo)):
             res[v["mitra"]] = (v, r)
     # Courtside nge-rate-limit: yang gagal diulang lebih pelan (2 jalur, lalu 1 jalur)
     def slow(x, pause):
         time.sleep(pause)
-        return cs_grid(x["mitra"], date)
+        return cs_grid(x["mitra"], date, x["sport"])
     fail = [v for v in todo if res[v["mitra"]][1] is None]
     for workers, pause in ((2, 0.8), (1, 1.6), (1, 3.0)):
         if not fail:
@@ -245,6 +273,7 @@ def scrape_cs(date):
         rows.append({
             "name": v["name"], "region": v["region"], "source": "courtside",
             "courts": r["courts"], "slots": r["slots"], "booked": r["booked"],
+            "ps": r["prime_slots"], "pb": r["prime_booked"],
             "occ": round(r["booked"] / r["slots"] * 100) if r["slots"] else 0,
             "occ_prime": round(r["prime_booked"] / r["prime_slots"] * 100) if r["prime_slots"] else 0,
             "price_prime": r["price_prime"], "price_siang": r["price_siang"],
@@ -254,54 +283,47 @@ def scrape_cs(date):
 
 # ---------- gabung + dedup ----------
 
-# kata area/lokasi — bukan identitas brand, jadi tidak boleh jadi penentu kecocokan
+# kata lokasi: bukan identitas brand. Nama yang isinya cuma lokasi ("Bandung Padel Club" vs
+# "Padel Arena Bandung") tidak boleh dianggap venue yang sama.
 AREA = {"bsd", "jaksel", "jakbar", "jaktim", "jakut", "jakpus", "selatan", "barat",
         "utara", "timur", "pusat", "kemang", "bintaro", "pejaten", "kuningan", "simatupang",
         "tb", "gading", "kelapa", "pondok", "pinang", "cibubur", "serpong", "setiabudi",
         "menteng", "melawai", "cibis", "sudirman", "scbd", "alam", "sutera", "ciputat",
         "cilandak", "tebet", "antasari", "fatmawati", "radio", "dalam", "permata", "hijau",
-        "senayan", "kebayoran", "cipete", "lebak", "bulus", "jagakarsa", "depok", "margonda",
+        "senayan", "kebayoran", "cipete", "lebak", "bulus", "jagakarsa", "margonda",
         "dago", "riau", "buahbatu", "pasteur", "setrasari", "kelapagading", "bsdcity",
-        "jakarta", "bandung", "tangsel", "tangerang", "kota", "raya", "city", "town", "mall",
-        "kedoya", "slipi", "gandaria", "pik", "cimahi", "arcici", "meridian", "vasaka",
-        "solterra", "tebet", "cibubur", "bekasi", "cengkareng", "kalideres"}
-# kata generik (bukan identitas brand) — tidak boleh jadi penentu kecocokan
-GENERIC = {"social", "signature", "reserve", "lifestyle", "premier", "premiere", "studio",
-           "wellness", "hub", "pro", "dome", "prime", "grande", "clubhouse", "simulator",
-           "capital", "golf", "resort", "family", "community", "space", "arena", "field"}
+        "tangsel", "kota", "raya", "city", "town", "mall", "kedoya", "slipi", "gandaria", "pik",
+        "cengkareng", "kalideres", "social", "indoor", "outdoor", "kab", "kabupaten"}
+AREA |= {t for k in REG_OF for t in re.sub(r"[^a-z ]", " ", k.lower()).split()}   # semua nama kota/kabupaten
 
 def kota_inti(c):
     """'Kota Depok' / 'Depok' / 'Kab Bogor' / 'Bogor Regency' -> nama kota saja."""
     return re.sub(r"\b(kota|kabupaten|kab|city|regency)\b|[^a-z ]", " ", (c or "").lower()).split()
 
 def dedup(ayo_rows, cs_rows):
-    """Gabung AYO<->Courtside hanya kalau nama lengkapnya (termasuk area, setelah buang
-    kata umum seperti 'padel/court/club') SAMA PERSIS. Sangat konservatif: cabang beda
-    dari chain yang sama (mis. Homeground Kedoya vs Kemang) sengaja TIDAK digabung."""
+    """Gabung AYO<->Courtside hanya kalau (1) kotanya sama dan (2) nama lengkapnya (termasuk area, setelah
+    buang kata umum seperti 'padel/court/club') SAMA PERSIS dan bukan cuma nama tempat. Sengaja konservatif:
+    cabang beda dari chain yang sama (Homeground Kedoya vs Kemang) atau nama sama di kota beda
+    (Padelin Jakarta Barat vs Padelin' Jakarta Selatan) TIDAK digabung."""
     overlap = []
-    cs_by_reg = {}
+    cs_by = {}
     for c in cs_rows:
-        cs_by_reg.setdefault(c["region"], []).append((frozenset(norm(c["name"])), c))
+        cs_by.setdefault((c["region"], tuple(kota_inti(c.get("city")))), []).append((frozenset(norm(c["name"])), c))
     for a in ayo_rows:
-        ka = frozenset(norm(a["name"]))
-        if not ka or not any(len(t) >= 4 for t in ka):   # butuh token khas (hindari 'de','ms')
+        ka = frozenset(norm(a["name"])); kt = tuple(kota_inti(a.get("city")))
+        if not kt or not any(len(t) >= 4 for t in ka - AREA):   # butuh kata khas (hindari 'de', 'ms', nama kota)
             continue
-        for kc, c in cs_by_reg.get(a["region"], []):
-            if c["source"] == "both":
-                continue
-            # di luar 3 wilayah utama: nama sama di kota beda (Rock Padel Manado vs Tasikmalaya) bukan venue yang sama
-            if a["region"] not in UTAMA and (not a.get("city") or kota_inti(a["city"]) != kota_inti(c.get("city"))):
-                continue
-            if ka == kc:
+        for kc, c in cs_by.get((a["region"], kt), []):
+            if c["source"] != "both" and ka == kc:
                 a["source"] = "both"; c["source"] = "both"
-                overlap.append({"ayo": a["name"], "courtside": c["name"], "region": a["region"]})
+                overlap.append({"ayo": a["name"], "courtside": c["name"], "region": a["region"], "city": a["city"]})
                 break
     return overlap
 
 # ---------- agregasi ----------
 
 def wavg(rows, num, den):
-    n = sum(r[num] for r in rows); d = sum(r[den] for r in rows)
+    n = sum(r.get(num) or 0 for r in rows); d = sum(r.get(den) or 0 for r in rows)
     return round(n / d * 100) if d else 0
 
 def med(vals):
@@ -319,14 +341,9 @@ def summarize(rows):
         "venue": len(rows),
         "lapangan": sum(r["courts"] for r in rows),
         "occ": wavg(rows, "booked", "slots"),
-        "occ_prime": wavg([r for r in rows if r.get("occ_prime")], "booked", "slots") if rows else 0,
-        "occ_prime": round(sum(r["occ_prime"] for r in rows) / len(rows)),
+        "occ_prime": wavg(rows, "pb", "ps"),
         "harga_prime": med([r["price_prime"] for r in rows]),
     }
-
-def hourly_curve(all_rows_date):
-    # diisi dari agregasi per jam saat scrape — disederhanakan: pakai prime/siang saja.
-    pass
 
 # ---------- histori ----------
 
@@ -372,22 +389,25 @@ def update_venue_hist(ayo_raw, master, date):
     (DATA / "venue_hist.json").write_text(json.dumps(hist, ensure_ascii=False), encoding="utf-8")
     return hist
 
+HARI_TUTUP = 5
+
 def compute_status(hist):
-    """belum buka = tak pernah aktif; tutup = 0 slot >=5 hari beruntun; pantau = 1-4 hari."""
+    """belum buka = tak pernah aktif sejak dipantau >=5 hari; tutup = 0 slot >=5 hari beruntun; pantau = 1-4 hari."""
     dates = sorted(set(hist["dates"]))
     out = {"belum_buka": [], "tutup": [], "pantau": []}
     for v in hist["venues"].values():
         first = v["first"]; la = v.get("last_active")
         if not la:
             hn = sum(1 for d in dates if d >= first)
-            out["belum_buka"].append({"venue": v["name"], "wilayah": v["region"],
-                                      "hari_nol": hn, "terakhir": "sebelum " + first})
+            # baru dipantau 1-4 hari: belum cukup bukti buat disebut coming soon
+            out["belum_buka" if hn >= HARI_TUTUP else "pantau"].append({"venue": v["name"], "wilayah": v["region"],
+                                      "hari_nol": hn, "terakhir": None})
         else:
             hn = sum(1 for d in dates if d > la)
             if hn == 0:
                 continue
             rec = {"venue": v["name"], "wilayah": v["region"], "hari_nol": hn, "terakhir": la}
-            (out["tutup"] if hn >= 5 else out["pantau"]).append(rec)
+            (out["tutup"] if hn >= HARI_TUTUP else out["pantau"]).append(rec)
     for k in out:
         out[k].sort(key=lambda r: -r["hari_nol"])
     return out
@@ -502,7 +522,7 @@ TIER_ORDER = ["< 150rb", "150–199rb", "200–249rb", "250–299rb", "300–399
 # GOAT: (nama pendek, wilayah pembanding skor, wilayah pasar grafik harian)
 GOAT_W = {859: ("Bintaro", "Tangsel", "w:Tangsel"),
           3255: ("Cibis", "Jakarta Selatan", "w:Jakarta Selatan"),
-          2513: ("Bandung", "Kota Bandung", "r:Bandung")}
+          2513: ("Bandung", "Kota Bandung", "w:Kota Bandung")}
 WIL_LABEL = {"Tangsel": "Tangerang Selatan"}
 
 def is_weekday(d):
@@ -593,6 +613,22 @@ def per_venue(vd, dates):
         e["lap_m"] = max(e["lap"].items(), key=lambda kv: (kv[1], kv[0]))[0] if e["lap"] else 0
     return pv
 
+AKTIF_HARI = 14     # venue "aktif" = buka slot minimal sekali dalam 14 hari terakhir
+MIN_HARI = 3        # minimal hari data supaya sebuah venue dipakai sebagai pembanding / peringkat
+
+def aktif_keys(vd):
+    ds = sorted(vd["d"])
+    if not ds:
+        return set()
+    batas = (datetime.date.fromisoformat(ds[-1]) - datetime.timedelta(days=AKTIF_HARI - 1)).isoformat()
+    return {k for d in ds if d >= batas for k in vd["d"][d]}
+
+def pembanding(vd, pv, wil):
+    """Venue AYO aktif di satu kota dengan minimal 3 hari data (dipakai skor & peringkat GOAT)."""
+    A = aktif_keys(vd)
+    return [k for k, v in vd["v"].items() if v["s"] == "ayo" and v.get("w") == wil and k in A
+            and k in pv and pv[k]["ps"] and pv[k]["n"] >= MIN_HARI]
+
 def pool(es):
     S = sum(e["s"] for e in es); B = sum(e["b"] for e in es)
     PS = sum(e["ps"] for e in es); PB = sum(e["pb"] for e in es)
@@ -600,7 +636,10 @@ def pool(es):
 
 def rekap(vd):
     V = vd["v"]; dates = sorted(vd["d"]); wd = [d for d in dates if is_weekday(d)]
-    pv = per_venue(vd, wd)
+    pv = per_venue(vd, wd); A = aktif_keys(vd)
+    for k, e in pv.items():
+        e["on"] = k in A
+    on = lambda es: [e for e in es if e["on"]]
     out = {}
     for src in ("semua", "ayo", "courtside"):
         ks = keys_for(V, src); out[src] = {}
@@ -616,13 +655,13 @@ def rekap(vd):
                 uk.setdefault(uk_label(e["lap_m"]), []).append(e)
                 if e["hp_med"]:
                     tr.setdefault(tier_label(e["hp_med"]), []).append(e)
-            ukuran = [{"ukuran": u, "venue": len(uk[u]), "occ_prime": pct1(pool(uk[u])[3], pool(uk[u])[2])}
-                      for u in UK_ORDER if u in uk]
+            ukuran = [{"ukuran": u, "venue": len(on(uk[u])), "occ_prime": pct1(pool(uk[u])[3], pool(uk[u])[2])}
+                      for u in UK_ORDER if on(uk.get(u, []))]
             tier = []
             for t in TIER_ORDER:
-                if t in tr:
+                if on(tr.get(t, [])):
                     s, b, ps, pb = pool(tr[t])
-                    tier.append({"tier": t, "venue": len(tr[t]), "lapangan": sum(e["lap_m"] for e in tr[t]),
+                    tier.append({"tier": t, "venue": len(on(tr[t])), "lapangan": sum(e["lap_m"] for e in on(tr[t])),
                                  "occ": pct1(b, s), "occ_prime": pct1(pb, ps)})
             # per hari (Senin..Minggu) — semua tanggal, termasuk akhir pekan
             hari = []
@@ -638,8 +677,8 @@ def rekap(vd):
                     ps += sum(x[2] for x in xs); pb += sum(x[3] for x in xs)
                 if n:
                     hari.append({"hari": hn, "occ": pct1(b, s), "occ_prime": pct1(pb, ps), "n": n})
-            out[src][g] = {"venue": len(es), "lapangan": sum(e["lap_m"] for e in es),
-                           "harga_prime": round(quant([e["hp_med"] for e in es if e["hp_med"]], .5) or 0),
+            out[src][g] = {"venue": len(on(es)), "lapangan": sum(e["lap_m"] for e in on(es)),
+                           "harga_prime": int((quant([e["hp_med"] for e in es if e["hp_med"]], .5) or 0) + .5),  # sama dengan Math.round di halaman
                            "occ": pct1(B, S), "occ_prime": pct1(PB, PS), "occ_nonprime": pct1(B - PB, S - PS),
                            "hari_data": days, "ukuran": ukuran, "tier": tier, "hari": hari}
     return out, pv
@@ -655,7 +694,7 @@ def goat_skor(vd, pv, today_rows):
         nm = GOAT_AYO[vid]
         if not g:
             out.append({"name": nm, "pendek": pendek, "ada": 0}); continue
-        peers = [m(pv[k]) for k, v in V.items() if v["s"] == "ayo" and v.get("w") == wil and k != key and k in pv]
+        peers = [m(pv[k]) for k in pembanding(vd, pv, wil) if k != key]
         gm = m(g); rec = {"name": nm, "pendek": pendek, "ada": 1, "region": V[key]["r"],
                           "wilayah": WIL_LABEL.get(wil, wil), "n_peer": len(peers)}
         for f in ("occ", "occ_prime", "occ_nonprime", "harga_prime"):
@@ -683,7 +722,7 @@ def goat_trend_vd(vd):
             g.append(round(x[3] / x[2] * 100) if x and x[2] else None)
             ps = sum(day[k][2] for k in mk if k in day); pb = sum(day[k][3] for k in mk if k in day)
             mm.append(round(pb / ps * 100) if ps else None)
-        reg = {"Bintaro": "Tangerang Selatan", "Cibis": "Jakarta Selatan", "Bandung": "Bandung Raya"}[pendek]
+        reg = {"Bintaro": "Tangerang Selatan", "Cibis": "Jakarta Selatan", "Bandung": "Kota Bandung"}[pendek]
         gt["venues"][pendek] = {"region": reg, "g": g, "m": mm}
     return gt
 
@@ -779,6 +818,12 @@ def build_data(date):
         cs_hours = {}; cs_res = None
         src_status["courtside"] = f"GAGAL, pakai data lama ({e})"
 
+    for r in (ayo_rows if ayo_raw is None else []) + (cs_rows if cs_res is None else []):   # data cadangan lama
+        if r["source"] == "both":
+            r["source"] = "ayo" if r.get("aid") else "courtside"
+        if r.get("city") not in REG_OF:
+            r["city"] = (master.get(str(r["aid"])) or ["", ""])[1] if r.get("aid") else cs_kota("", r.get("city")) or r.get("city", "")
+        r["region"] = bucket(r["city"]) or "Lainnya"
     overlap = dedup(ayo_rows, cs_rows)
 
     # --- simpan data per venue hari ini (dipakai semua rekap "cara artifact") ---
@@ -833,7 +878,7 @@ def build_data(date):
         cand.sort(key=lambda kv: (kv[1]["pb"] / kv[1]["ps"], kv[1]["ps"]), reverse=True)
         rank[rg] = [{"name": V[k]["n"], "src": src_of.get(k, "ayo" if k[0] == "a" else "courtside"),
                      "occ": round(e["pb"] / e["ps"] * 100), "goat": 1 if k in ("a859", "a3255", "a2513") else 0,
-                     "harga": round(e["hp_med"])} for k, e in cand[:15]]
+                     "harga": int(e["hp_med"] + .5)} for k, e in cand[:15]]
 
     # GOAT vs wilayahnya (= artifact goat_skor) + peringkat prime di wilayah administratif
     goat = goat_skor(vd, pv, ayo_rows)
@@ -841,7 +886,7 @@ def build_data(date):
         if not gc.get("ada"):
             continue
         wil = GOAT_W[next(v for v, nm in GOAT_AYO.items() if nm == gc["name"])][1]
-        grp = [(k, pv[k]) for k, v in V.items() if v["s"] == "ayo" and v.get("w") == wil and k in pv and pv[k]["ps"]]
+        grp = [(k, pv[k]) for k in pembanding(vd, pv, wil)]
         grp.sort(key=lambda kv: kv[1]["pb"] / kv[1]["ps"], reverse=True)
         gk = "a%d" % next(v for v, nm in GOAT_AYO.items() if nm == gc["name"])
         gc["pos"] = next((i + 1 for i, (k, _) in enumerate(grp) if k == gk), None); gc["dari"] = len(grp)
@@ -927,7 +972,7 @@ def build_data(date):
     return {
         "updated": "%d %s %d, %02d.%02d WIB" % (now.day, BULAN[now.month], now.year, now.hour, now.minute),
         "date": date,
-        "cron_wib": "05.00",
+        "cron_wib": "05.10",
         "src_status": src_status,
         "kpi": kpi, "per_region": per_region, "rank": rank, "rekap": rk,
         "goat": goat, "trend": trend, "perubahan": perubahan, "goat_trend": goat_trend,
@@ -963,7 +1008,7 @@ def inject(data):
     return True
 
 # ---------- update sore: tambah okupansi PRIME hari-H yang lebih lengkap ----------
-# Snapshot pagi belum nangkep booking yang masuk siang/sore. Jam 15.30 WIB slot prime (17-21) belum
+# Snapshot pagi belum nangkep booking yang masuk siang/sore. Jam 15.10 WIB slot prime (17-21) belum
 # lewat, jadi bisa dicek ulang. Hasilnya disimpan TERPISAH (kolom 7-8 di venue_days); semua rekap
 # "cara artifact" tetap pakai data pagi supaya tetap sebanding.
 
@@ -1029,7 +1074,7 @@ def main():
     date = args[0] if args else datetime.datetime.now(WIB).date().isoformat()
     now = datetime.datetime.now(WIB)
     auto = not args and "--paksa" not in sys.argv
-    # run cadangan pagi (06.17): kalau data pagi hari ini sudah ada, nggak usah scrape ulang
+    # run cadangan pagi (06.10): kalau data pagi hari ini sudah ada, nggak usah scrape ulang
     if auto and 6 <= now.hour < 12 and date in load_json(VD_PATH, {"d": {}})["d"]:
         print("Data pagi %s sudah ada -> run cadangan dilewati." % date)
         return

@@ -418,6 +418,7 @@ def compute_status(hist):
 
 VD_PATH = DATA / "venue_days.json"
 JD_PATH = DATA / "jam_days.json"   # okupansi PER JAM tiap hari (mulai 23 Des 2026), dipakai grafik jam ramai hari kerja vs akhir pekan
+JV_DIR = DATA / "jam_venue"             # okupansi PER JAM PER VENUE, satu file per tanggal (mulai 24 Des 2026)
 GOAT_KEYS = ("a3255", "a859", "a2513")
 KOTA_MIN = 8                             # data per jam per kota disimpan kalau venuenya minimal segini
 FW_PATH = DATA / "forward.json"          # booking ke depan: ringkasan per snapshot (per wilayah + GOAT), mulai 23 Des 2026
@@ -459,6 +460,40 @@ def fw_record(date, fwd, master):
     FW_PATH.write_text("{\n" + ",\n".join(json.dumps(d) + ":" + json.dumps(x, ensure_ascii=False, separators=(",", ":"))
                                           for d, x in sorted(fw.items())) + "}\n", encoding="utf-8")
     FWL_PATH.write_text(json.dumps({"date": date, "d": lat}, separators=(",", ":")), encoding="utf-8")
+
+B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+def jv_kode(bh, jam):
+    """byhour {jam: [slot, terisi]} -> teks ringkas: 1 huruf per jam, slot dulu lalu terisi, satuan 30 menit (basis 36).
+    Contoh jam 17-18: 3 lapangan, terisi 1 lalu 3 = "6626". Kalau nggak muat / bukan kelipatan 30 menit -> daftar angka jam."""
+    bh = {int(h): x for h, x in (bh or {}).items()}
+    a = [bh.get(h, [0, 0])[i] for i in (0, 1) for h in jam]
+    if all(x * 2 == int(x * 2) and x * 2 < 36 for x in a):
+        return "".join(B36[int(x * 2)] for x in a)
+    return [bulat(x) for x in a]
+
+def jv_record(date, waktu, ayo_raw, master, cs_res, overwrite=True):
+    """Simpan slot & terisi per jam tiap venue ke data/jam_venue/<tanggal>.json.
+    waktu "pagi" = jam 6-23, "sore" = cek ulang jam 17-21. Sumber yang gagal: data lamanya dibiarkan."""
+    p = JV_DIR / (date + ".json")
+    f = load_json(p, {})
+    if f.get(waktu) and not overwrite:
+        return
+    jam = range(6, 24) if waktu == "pagi" else range(17, 22)
+    d = dict(f.get(waktu, {}))
+    for awal, sumber in (("a", {"a%d" % int(k): r for k, r in (ayo_raw or {}).items()
+                                if str(k) in master and bucket(master[str(k)][1])}),
+                         ("c", {"c" + k: r for k, (_, r) in (cs_res or {}).items()})):
+        baru = {k: jv_kode(r.get("byhour"), jam) for k, r in sumber.items() if r and r.get("slots", 0) > 0}
+        if baru:
+            d = {k: x for k, x in d.items() if not k.startswith(awal)}
+            d.update(baru)
+    if not d:
+        return
+    f[waktu] = d
+    f["jam_" + waktu] = datetime.datetime.now(WIB).strftime("%H.%M")
+    JV_DIR.mkdir(exist_ok=True)
+    p.write_text(json.dumps(f, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
 
 def jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite):
     """Simpan total slot & terisi per jam (6..23) per sumber x wilayah, plus per venue GOAT.
@@ -847,6 +882,10 @@ def build_data(date):
         jd_record(date, ayo_raw, master, cs_res, cs_rows, overwrite=not late)
     except Exception as e:
         print("jam_days gagal disimpan:", e)
+    try:
+        jv_record(date, "pagi", ayo_raw, master, cs_res, overwrite=not late)
+    except Exception as e:
+        print("jam_venue gagal disimpan:", e)
     # booking 7 hari ke depan: cuma di run pagi yang sah (bukan run telat), dan kalau AYO hari ini berhasil
     if ayo_raw and not late and "--tanpa-depan" not in sys.argv:
         try:
@@ -1045,6 +1084,10 @@ def build_sore(date):
         print("Update sore cuma dapat %d venue -> tidak disimpan." % n)
         return False
     write_vd(vd)
+    try:
+        jv_record(date, "sore", ayo_raw, master, cs_res)
+    except Exception as e:
+        print("jam_venue sore gagal disimpan:", e)
     # ringkasan sore utk dashboard (venue yang punya data pagi DAN sore)
     V = vd["v"]; out = {"tgl": date, "jam": "%02d.%02d" % (now.hour, now.minute), "venue": n,
                         "prime": {}, "prime_pagi": {}, "region": {}}

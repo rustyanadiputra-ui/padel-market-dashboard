@@ -210,5 +210,33 @@
    "persen_berhasil": 100.0,
    "venue_gagal": []
   }
+ },
+ {
+  "tgl": "2026-12-25",
+  "jam": "16.31",
+  "mode": "sore",
+  "pemicu": "workflow_dispatch",
+  "ayo": {
+   "dicoba": 1576,
+   "berhasil": 1575,
+   "gagal": 1,
+   "tanpa_slot": 135,
+   "tanpa_halaman_booking": 0,
+   "punya_slot": 1440,
+   "persen_berhasil": 99.9,
+   "venue_gagal": [
+    "Pollux Padel"
+   ]
+  },
+  "courtside": {
+   "dicoba": 416,
+   "berhasil": 416,
+   "gagal": 0,
+   "tanpa_slot": 17,
+   "tanpa_halaman_booking": 5,
+   "punya_slot": 394,
+   "persen_berhasil": 100.0,
+   "venue_gagal": []
+  }
  }
 ]

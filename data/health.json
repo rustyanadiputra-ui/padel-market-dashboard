@@ -294,5 +294,33 @@
    "persen_berhasil": 100.0,
    "venue_gagal": []
   }
+ },
+ {
+  "tgl": "2026-12-26",
+  "jam": "16.30",
+  "mode": "sore",
+  "pemicu": "workflow_dispatch",
+  "ayo": {
+   "dicoba": 1576,
+   "berhasil": 1575,
+   "gagal": 1,
+   "tanpa_slot": 106,
+   "tanpa_halaman_booking": 0,
+   "punya_slot": 1469,
+   "persen_berhasil": 99.9,
+   "venue_gagal": [
+    "Padel Guru Nusa Dua"
+   ]
+  },
+  "courtside": {
+   "dicoba": 415,
+   "berhasil": 415,
+   "gagal": 0,
+   "tanpa_slot": 10,
+   "tanpa_halaman_booking": 5,
+   "punya_slot": 400,
+   "persen_berhasil": 100.0,
+   "venue_gagal": []
+  }
  }
 ]

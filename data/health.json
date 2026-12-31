@@ -766,5 +766,31 @@
    "persen_berhasil": 100.0,
    "venue_gagal": []
   }
+ },
+ {
+  "tgl": "2026-12-31",
+  "jam": "16.30",
+  "mode": "sore",
+  "pemicu": "workflow_dispatch",
+  "ayo": {
+   "dicoba": 1576,
+   "berhasil": 1576,
+   "gagal": 0,
+   "tanpa_slot": 178,
+   "tanpa_halaman_booking": 0,
+   "punya_slot": 1398,
+   "persen_berhasil": 100.0,
+   "venue_gagal": []
+  },
+  "courtside": {
+   "dicoba": 416,
+   "berhasil": 416,
+   "gagal": 0,
+   "tanpa_slot": 29,
+   "tanpa_halaman_booking": 6,
+   "punya_slot": 381,
+   "persen_berhasil": 100.0,
+   "venue_gagal": []
+  }
  }
 ]
